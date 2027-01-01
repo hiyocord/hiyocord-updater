@@ -1,5 +1,11 @@
 # hiyocord-updater
 
+## 0.7.0
+
+### Minor Changes
+
+- [#18](https://github.com/hiyocord/hiyocord-updater/pull/18) [`a686c73`](https://github.com/hiyocord/hiyocord-updater/commit/a686c732dde90f806b512d89be697a0f7e6c9c0c) Thanks [@kurages](https://github.com/kurages)! - サービスの入力値を、追加した後もnexusの画面から設定できるようにする。更新で必須の入力が増えた場合は、入力されるまで更新を保留する
+
 ## 0.6.0
 
 ### Minor Changes
