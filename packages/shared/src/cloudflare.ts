@@ -24,10 +24,13 @@ export interface DeployedVersion {
 
 export class ApiError extends Error {
   readonly status: number;
+  /** Cloudflareのエラーコード */
+  readonly codes: number[];
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, codes: number[]) {
     super(message);
     this.status = status;
+    this.codes = codes;
   }
 }
 
@@ -53,10 +56,15 @@ export async function api<T = unknown>(
   );
   const json = (await response.json().catch(() => ({}))) as ApiResponse<T>;
   if (!response.ok || json.success === false) {
-    const errors = (json.errors ?? []).map(({ code, message }) => `${code}: ${message}`).join(", ");
+    const errors = json.errors ?? [];
+    const details = errors.map(({ code, message }) => `${code}: ${message}`).join(", ");
     // アカウントIDを出力しないように、パスの末尾だけを使う
     const resource = path.replace(/\?.*$/, "").split("/").at(-1);
-    throw new ApiError(`${method} ${resource} に失敗 (${response.status} ${errors})`, response.status);
+    throw new ApiError(
+      `${method} ${resource} に失敗 (${response.status} ${details})`,
+      response.status,
+      errors.map(({ code }) => code),
+    );
   }
   return json.result;
 }
