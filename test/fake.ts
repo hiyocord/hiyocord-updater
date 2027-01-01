@@ -2,11 +2,11 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { Api, ApiResult, Binding } from "../install/types.ts";
-import { LaunchWorkflow } from "../src/launcher.ts";
+import { LoaderWorkflow } from "../src/loader.ts";
 import type { Step, UpdateParams, UpdaterEnv } from "../src/types.ts";
 import { Requests, UpdateWorkflow } from "../src/updater.ts";
 
-const CLASSES: Record<string, new (ctx: ExecutionContext, env: any) => { run(event: any, step: any): Promise<unknown> }> = { LaunchWorkflow, UpdateWorkflow };
+const CLASSES: Record<string, new (ctx: ExecutionContext, env: any) => { run(event: any, step: any): Promise<unknown> }> = { LoaderWorkflow, UpdateWorkflow };
 
 export type Files = Record<"release.json" | "release.json.sig" | "bundle.tar.gz", string | Buffer>;
 export type FakeRelease = ReturnType<typeof createRelease>;
@@ -182,7 +182,7 @@ export function createCloudflare(release: FakeRelease, { limitsAllowed = true } 
       for (const [hash, file] of body) uploaded.set(hash, { type: file.type, text: atob(await file.text()) });
       return ok(uploaded.size === hashes.length ? { jwt: "completed" } : {});
     }
-    const target = (kind === "scripts" || method === "GET") && !/-(updater|launcher)$/.test(id);
+    const target = (kind === "scripts" || method === "GET") && !/-(updater|loader)$/.test(id);
     if (token === "updater-token" && !target) return ng(403);
 
     if (area === "workflows") {

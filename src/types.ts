@@ -4,7 +4,7 @@ import type { WorkflowSleepDuration, WorkflowStepConfig } from "cloudflare:worke
 export interface Target extends Source {
   /** Workerの名前 */
   name: string;
-  /** workers.devなどのURL。起動役が配置するupdaterにはない */
+  /** workers.devなどのURL。updater loaderが配置するupdaterにはない */
   url?: string;
   /** 成果物には書かれていないが、引き継ぐ設定 */
   inherit?: string[];
@@ -49,7 +49,7 @@ export interface Release {
   inputs?: { name: string; label?: string; required?: boolean }[];
 }
 
-/** 起動役とupdaterに共通する設定 */
+/** updater loaderとupdaterに共通する設定 */
 export interface BaseEnv {
   ACCOUNT_ID: string;
   UPDATE_TOKEN: string;
@@ -57,7 +57,7 @@ export interface BaseEnv {
   KV?: KVNamespace;
 }
 
-export interface LauncherEnv extends BaseEnv {
+export interface LoaderEnv extends BaseEnv {
   TARGET: string;
 }
 

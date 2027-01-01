@@ -1,4 +1,4 @@
-# updaterに署名し、GitHub Releasesで配布する。配置済みの起動役が、次の定期実行で入れ替える
+# updaterに署名し、GitHub Releasesで配布する。配置済みのupdater loaderが、次の定期実行で入れ替える
 name: release
 
 on:
@@ -56,7 +56,7 @@ jobs:
           tag="$id@$(jq -r .version release/release.json)"
           gh release create "$tag" release/* --title "$tag" --target "$GITHUB_SHA" --generate-notes
 
-          # 配置済みの起動役は、このReleaseを見て新しい版があるか判断する
+          # 配置済みのupdater loaderは、このReleaseを見て新しい版があるか判断する
           stable="$id-stable"
           gh release view "$stable" > /dev/null 2>&1 ||
             gh release create "$stable" --title "$stable" --target "$GITHUB_SHA" --latest=false \

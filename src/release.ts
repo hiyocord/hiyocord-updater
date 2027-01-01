@@ -1,4 +1,4 @@
-/** 署名付きの成果物を取得し、Workerの新しい版としてアップロードする。起動役とupdaterが共有する */
+/** 署名付きの成果物を取得し、Workerの新しい版としてアップロードする。updater loaderとupdaterが共有する */
 import type { WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import type { BaseEnv, Deployments, Release, Source, Target, WorkerVersion } from "./types.ts";
@@ -48,13 +48,12 @@ export function reasonToSkip(installed: string, next: string) {
   const [a, b] = [parse(installed), parse(next)];
   const diff = b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
   if (diff <= 0) return "最新です";
-  if (a[0] !== b[0]) return `${next}へのメジャー更新は、managerで行ってください`;
+  if (a[0] !== b[0]) return `${next}はメジャー更新なので、自動では入れません`;
 }
 
 /**
  * nexusの画面で変えられる設定。nexusとは、このKVだけでやり取りする。
- * KVはnexusが書き換えられるので、更新を止めるか遅らせることしかできないようにする。
- * 更新対象、取得元、公開鍵はここに置かず、配置するときに決める
+ * ここで変えられるのは、更新を止めるか遅らせることだけ。更新対象、取得元、公開鍵は配置するときに決める
  */
 async function readSettings(env: BaseEnv) {
   const settings = await env.KV?.get<{ paused?: unknown; delay_hours?: unknown }>("updater:settings", "json");

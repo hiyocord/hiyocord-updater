@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { createCloudflare, createRelease, ctx, fakeKv, type FakeRelease, fakeStep, type Files, INDEX, must, resultOf, tar } from "./fake.ts";
-import { LaunchWorkflow } from "../src/launcher.ts";
+import { LoaderWorkflow } from "../src/loader.ts";
 import { readTar, reasonToSkip } from "../src/release.ts";
-import type { LauncherEnv, UpdateParams, UpdaterEnv } from "../src/types.ts";
+import type { LoaderEnv, UpdateParams, UpdaterEnv } from "../src/types.ts";
 import { update, UpdateWorkflow } from "../src/updater.ts";
 
 const realFetch = globalThis.fetch;
@@ -155,8 +155,8 @@ test("KVを書き換えても、更新対象や取得元や公開鍵は変えら
   assert.equal(target.deployments[0]?.[0]?.version_id, versionId);
 });
 
-test("起動役もupdaterも、外からのリクエストには404だけを返す", async () => {
-  for (const { default: worker } of [await import("../src/launcher.ts"), await import("../src/updater.ts")]) assert.equal(worker.fetch().status, 404);
+test("updater loaderもupdaterも、外からのリクエストには404だけを返す", async () => {
+  for (const { default: worker } of [await import("../src/loader.ts"), await import("../src/updater.ts")]) assert.equal(worker.fetch().status, 404);
 });
 
 test("定期実行は対象ごとの実行を始め、それぞれの結果を残す", async () => {
@@ -177,13 +177,13 @@ test("定期実行は対象ごとの実行を始め、それぞれの結果を�
   await assert.rejects(workflow.run(event({ target: "z" }), workflowStep()), /更新対象ではありません/);
 });
 
-test("起動役は、署名が正しくない版を配置せず、失敗を残す", async () => {
+test("updater loaderは、署名が正しくない版を配置せず、失敗を残す", async () => {
   const edit = (it: Files) => ({ ...it, "release.json.sig": createRelease().files["release.json.sig"] });
   const { env, config, target } = await setup(createRelease({ edit }));
   const before = target.deployments.length;
   const KV = fakeKv();
-  const launcherEnv: LauncherEnv = { ...env, KV, TARGET: JSON.stringify(config) };
-  await assert.rejects(new LaunchWorkflow(ctx, launcherEnv).run(event(), workflowStep()), /署名/);
+  const loaderEnv: LoaderEnv = { ...env, KV, TARGET: JSON.stringify(config) };
+  await assert.rejects(new LoaderWorkflow(ctx, loaderEnv).run(event(), workflowStep()), /署名/);
   assert.equal(target.deployments.length, before);
   assert.equal((await KV.get<{ ok: boolean }>("updater:status:x-target", "json"))?.ok, false);
 });

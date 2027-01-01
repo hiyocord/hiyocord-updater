@@ -1,8 +1,8 @@
-/** 起動役とupdaterを、それぞれ1つのファイルにまとめてdistに置く */
+/** updater loaderとupdaterを、それぞれ1つのファイルにまとめてdistに置く */
 import { build } from "esbuild";
 
 await build({
-  entryPoints: ["src/launcher.ts", "src/updater.ts"],
+  entryPoints: ["src/loader.ts", "src/updater.ts"],
   outdir: "dist",
   bundle: true,
   format: "esm",

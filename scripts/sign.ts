@@ -20,7 +20,7 @@ const publicKey = createPublicKey(privateKey);
 
 const spki = publicKey.export({ format: "der", type: "spki" }).toString("base64");
 if (UPDATER_RELEASE.publicKey !== spki) {
-  // 起動役は配置したときの公開鍵で確かめるので、違っていると誰にも届かない
+  // updater loaderは配置したときの公開鍵で確かめるので、違っていると誰にも届かない
   throw new Error(`install/releases.tsのUPDATER_RELEASE.publicKeyを、署名鍵に合わせてください: ${spki}`);
 }
 

@@ -15,7 +15,7 @@ export interface Client {
 }
 
 /** 配置するファイル名と、ビルド済みの内容 */
-export type Sources = Partial<Record<"launcher.js" | "updater.js", string>>;
+export type Sources = Partial<Record<"loader.js" | "updater.js", string>>;
 
 export interface ToolOptions {
   client: Client;
@@ -43,5 +43,5 @@ export interface Created {
 
 export type Binding = WorkerVersion["bindings"][number] & { entrypoint?: string; workflow_name?: string; class_name?: string };
 
-/** 起動役かupdaterの実行の結果 */
+/** updater loaderかupdaterの実行の結果 */
 export type RunResult<T = UpdateResult> = (T & { ok: true; steps: number }) | { ok: false; steps?: number; error: string };

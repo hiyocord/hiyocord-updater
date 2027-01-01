@@ -82,15 +82,15 @@ test("直すと、updaterとトークンだけを作り直す", async () => {
   assert.deepEqual([...cf.tokens.values()], ["other", "nexus-updater"]);
 });
 
-test("managerで配置していないWorkerは直さない", async () => {
+test("この処理で配置していないWorkerは直さない", async () => {
   const { cf, options, output } = setup();
   await cf.api("oauth", "POST", "/accounts/acc/workers/workers", { name: "nexus" });
   assert.equal((await repair(options)).passed, false);
-  assert.match(output(), /managerで配置したものではない/);
+  assert.match(output(), /この処理で配置したものではない/);
   assert.deepEqual([cf.workers.size, cf.tokens.size], [1, 0]);
 });
 
-test("定期実行の間隔だけを変え、managerで配置していないものは変えない", async () => {
+test("定期実行の間隔だけを変え、この処理で配置していないものは変えない", async () => {
   const { cf, options, byName, output } = setup();
   await install(options);
   const before = latest(byName("nexus-updater"));

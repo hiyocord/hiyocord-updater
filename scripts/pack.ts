@@ -1,6 +1,6 @@
 /**
- * ビルド済みのupdaterを、起動役が配置する成果物(bundle.tar.gzとrelease.json)にまとめる。
- * 起動役は自動で入れ替えないので、成果物には含めない
+ * ビルド済みのupdaterを、updater loaderが配置する成果物(bundle.tar.gzとrelease.json)にまとめる。
+ * updater loaderは自動で入れ替えないので、成果物には含めない
  *
  * Usage: node scripts/pack.ts <出力先>
  */

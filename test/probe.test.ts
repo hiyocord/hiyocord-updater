@@ -3,12 +3,12 @@ import { afterEach, test } from "node:test";
 import { cleanup } from "../install/cleanup.ts";
 import { createCloudflare, createRelease } from "./fake.ts";
 import type { Api } from "../install/types.ts";
-import { openTail, runLauncherChecks, runServiceChecks, runUpdaterChecks, type UpdaterProbeOptions } from "../install/probe.ts";
+import { openTail, runLoaderChecks, runServiceChecks, runUpdaterChecks, type UpdaterProbeOptions } from "../install/probe.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => void (globalThis.fetch = realFetch));
 
-const sources = { "updater.js": "", "launcher.js": "" };
+const sources = { "updater.js": "", "loader.js": "" };
 
 async function run({ checks = runUpdaterChecks, cpuTimes = [3, 4], openTail, ...options }: {
   checks?: (options: UpdaterProbeOptions) => ReturnType<typeof runUpdaterChecks>;
@@ -41,8 +41,8 @@ test("期待どおりなら、すべて成功する", async () => {
   assert.match(output, /合計 \[3ms, 4ms\]/);
 });
 
-test("起動役が、最新の版を1回だけ配置する", async () => {
-  const { passed, output } = await run({ checks: runLauncherChecks });
+test("updater loaderが、最新の版を1回だけ配置する", async () => {
+  const { passed, output } = await run({ checks: runLoaderChecks });
   assert.equal(passed, true, output);
   assert.match(output, /配置できる \[0\.2\.0\]/);
   assert.match(output, /配置しない \[最新です\]/);

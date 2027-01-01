@@ -1,5 +1,5 @@
 /**
- * 起動役とupdaterを実際のCloudflareに置き、更新専用トークンだけで更新できるか検証する。
+ * updater loaderとupdaterを実際のCloudflareに置き、更新専用トークンだけで更新できるか検証する。
  * 使い方はREADME.mdを参照
  */
 import { randomBytes } from "node:crypto";
@@ -181,30 +181,30 @@ export function runUpdaterChecks(options: UpdaterProbeOptions) {
 }
 
 /**
- * 起動役が、壊れたWorkerを最新の版に入れ替えられるか検証する。
+ * updater loaderが、壊れたWorkerを最新の版に入れ替えられるか検証する。
  * updaterの成果物はまだ公開していないので、代わりにnexusの成果物を配置する
  */
-export function runLauncherChecks(options: ProbeOptions) {
+export function runLoaderChecks(options: ProbeOptions) {
   const { log, release = NEXUS_RELEASE } = options;
   const tools = createProbe(options);
   const { report } = tools;
 
   return tools.finish(async () => {
-    log("1. 検証用のWorkerと起動役を配置する");
+    log("1. 検証用のWorkerとupdater loaderを配置する");
     const target = await tools.createWorker("target", false);
-    const launcher = await tools.createWorker("launcher", false);
+    const loader = await tools.createWorker("loader", false);
     await tools.deployTarget(target);
-    await tools.deployWorkflow(launcher, "launcher.js", "LaunchWorkflow", {
+    await tools.deployWorkflow(loader, "loader.js", "LoaderWorkflow", {
       token: await tools.issueToken(target),
       TARGET: JSON.stringify({ name: target.name, ...release }),
     });
-    const run = () => tools.run(launcher);
+    const run = () => tools.run(loader);
 
     log("\n2. 最新の版を配置する");
-    const launched = await run();
-    report(launched.ok && launched.updated, "配置できる", describe(launched));
-    if (launched.ok && launched.updated) {
-      report(await tools.isActive(target, launched.versionId), "最新の版だけが配置されている");
+    const loaded = await run();
+    report(loaded.ok && loaded.updated, "配置できる", describe(loaded));
+    if (loaded.ok && loaded.updated) {
+      report(await tools.isActive(target, loaded.versionId), "最新の版だけが配置されている");
     }
 
     log("\n3. 同じ版なら、何もしない");

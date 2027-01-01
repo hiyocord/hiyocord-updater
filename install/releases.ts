@@ -8,7 +8,7 @@ export const NEXUS_RELEASE: Source = {
   publicKey: "MCowBQYDK2VwAyEAcqrWI92Yaxiy4b2lpJeCZQVpFT0fcq4VmDn1l0wUZQs=",
 };
 
-/** 起動役が配置するupdater。releaseワークフローは、署名鍵がこの公開鍵と対になっていなければ失敗する */
+/** updater loaderが配置するupdater。releaseワークフローは、署名鍵がこの公開鍵と対になっていなければ失敗する */
 export const UPDATER_RELEASE: Source = {
   id: "hiyocord-updater",
   base: "https://github.com/hiyocord/hiyocord-updater/releases/download",

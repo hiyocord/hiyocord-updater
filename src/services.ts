@@ -5,14 +5,14 @@ import { api, ApiError, downloadRelease, findActive, messageOf, RETRY, scriptPat
 import type { Deployments, InstallRequest, PublicTarget, Release, ServiceTarget, Source, Step, UpdateResult, UpdaterEnv, WorkerVersion } from "./types.ts";
 
 const REQUEST_PREFIX = "updater:request:";
-/** サービスの取得元と公開鍵。nexusが書き換えられるKVではなく、Worker自身の設定に残す */
+/** サービスの取得元と公開鍵。KVではなく、Worker自身の設定に残す */
 export const SOURCE_BINDING = "HIYOCORD_SOURCE";
 const PUBLIC_KEY_BINDING = "HIYOCORD_PUBLIC_KEY";
 // KVへの書き込みが、別の場所から見えるようになるまで待つ
 // nexusの更新中は、終わるのを待つ
 const BIND_RETRY: WorkflowStepConfig = { retries: { limit: 10, delay: "15 seconds", backoff: "constant" }, timeout: "2 minutes" };
 const READ_REQUEST: WorkflowStepConfig = { retries: { limit: 15, delay: "5 seconds", backoff: "constant" }, timeout: "1 minute" };
-const TAG = "hiyocord-manager";
+const TAG = "hiyocord";
 const serviceTag = (nexus: PublicTarget) => `hiyocord-service:${nexus.name}`;
 const workers = (env: UpdaterEnv) => `/accounts/${env.ACCOUNT_ID}/workers/workers`;
 
@@ -102,7 +102,7 @@ export async function registerManifest(nexus: PublicTarget, service: ServiceTarg
   if (!res.ok) throw new Error(`nexusに登録できません (${res.status})`);
 }
 
-/** 依頼の内容を確かめる。KVはnexusが書き換えられるので、形式の正しくないものは受け付けない */
+/** 依頼の内容を確かめる。形式の正しくないものは受け付けない */
 function parseRequest(request: InstallRequest, nexus: PublicTarget) {
   const { id = "", base = "", channel = "", publicKey = "" } = request.source ?? {};
   if (!/^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$/.test(id)) throw new NonRetryableError("サービスのIDが正しくありません");

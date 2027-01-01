@@ -1,12 +1,12 @@
-/** managerの画面から、nexusとupdaterを利用者のCloudflareに配置する */
+/** nexusとupdaterを利用者のCloudflareに配置する */
 import { randomBytes, randomInt } from "node:crypto";
 import type { Deployments, Source, WorkerVersion } from "../src/types.ts";
 import { NEXUS_RELEASE } from "./releases.ts";
 import { createTools, type Tools } from "./tools.ts";
 import type { Created, CreatedWorker, ToolOptions } from "./types.ts";
 
-/** managerが配置したWorkerの目印。ほかの方法で配置されたWorkerを変更しないために使う */
-const TAG = "hiyocord-manager";
+/** この処理で配置したWorkerの目印。ほかの方法で配置されたWorkerを変更しないために使う */
+const TAG = "hiyocord";
 const PLACEHOLDER = 'export default { fetch: () => new Response("installing", { status: 503 }) };';
 
 interface FoundWorker {
@@ -40,7 +40,7 @@ export async function install(options: InstallOptions) {
   const passed = await tools.guard(async () => {
     for (const it of [name, `${name}-updater`]) {
       const found = await client.api<FoundWorker>(oauth, "GET", `${account}/workers/workers/${it}`);
-      if (found.ok) throw new Error(`「${it}」というWorkerが既にあります。別の名前にするか、「直す」を使ってください`);
+      if (found.ok) throw new Error(`「${it}」というWorkerが既にあります。別の名前にしてください`);
       if (found.status !== 404) throw new Error(`同じ名前のWorkerがあるか確認できません (${found.status} ${found.errors})`);
     }
 
@@ -86,7 +86,7 @@ export async function repair(options: RepairOptions) {
     const find = async (it: string): Promise<CreatedWorker | undefined> => {
       const found = await client.api<FoundWorker>(oauth, "GET", `${account}/workers/workers/${it}`);
       if (!found.ok && found.status !== 404) throw new Error(`「${it}」を確認できません (${found.status} ${found.errors})`);
-      if (found.ok && !found.result.tags?.includes(TAG)) throw new Error(`「${it}」はmanagerで配置したものではないので、変更しません`);
+      if (found.ok && !found.result.tags?.includes(TAG)) throw new Error(`「${it}」はこの処理で配置したものではないので、変更しません`);
       return found.ok ? { id: found.result.id, name: it, url: found.result.subdomain.url } : undefined;
     };
     const nexus = await find(name);
@@ -135,7 +135,7 @@ export async function setSchedule(options: ToolOptions & { name: string; frequen
     const updater = `${name}-updater`;
     const found = await client.api<FoundWorker>(oauth, "GET", `${tools.account}/workers/workers/${updater}`);
     if (!found.ok) throw new Error(`「${updater}」を確認できません (${found.status} ${found.errors})`);
-    if (!found.result.tags?.includes(TAG)) throw new Error(`「${updater}」はmanagerで配置したものではないので、変更しません`);
+    if (!found.result.tags?.includes(TAG)) throw new Error(`「${updater}」はこの処理で配置したものではないので、変更しません`);
     const cron = frequent ? "*/5 * * * *" : dailyCron();
     await tools.register({ name: updater }, "UpdateWorkflow", { schedules: [{ cron }] });
     tools.report(true, frequent ? "5分ごとに実行するようにした。反映に最大15分ほどかかることがあります" : "1日1回に戻した", cron);
@@ -159,7 +159,7 @@ async function deployUpdater(tools: Tools, { release = NEXUS_RELEASE }: RepairOp
   return token.id;
 }
 
-/** 秘密鍵は利用者のWorkerにだけ保存し、managerには残さない */
+/** 秘密鍵は利用者のWorkerにだけ保存し、配置する側には残さない */
 async function generateKeys() {
   const { publicKey, privateKey } = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
   const encode = async (format: "spki" | "pkcs8", key: CryptoKey) => Buffer.from((await crypto.subtle.exportKey(format, key)) as ArrayBuffer).toString("base64");

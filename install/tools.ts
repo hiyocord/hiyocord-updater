@@ -2,7 +2,7 @@ import { messageOf } from "../src/release.ts";
 import type { Deployments, UpdateResult } from "../src/types.ts";
 import type { Binding, CreatedWorker, RunResult, Sources, ToolOptions } from "./types.ts";
 
-/** managerが、利用者のCloudflareに起動役やupdaterを配置して動かすための操作 */
+/** 利用者のCloudflareにupdater loaderやupdaterを配置して動かすための操作 */
 export const PERMISSION_GROUP = "Individual Workers Editor";
 // サービスのWorkerとKVを作るために、updaterに必要な権限
 const INSTALL_PERMISSIONS = [["Workers Admin", "Workers Scripts Write"], ["Workers KV Storage Write"]];
@@ -98,7 +98,7 @@ export function createTools({ client, oauth, accountId, sources, log, retryDelay
       ...extra,
     });
   };
-  /** 起動役かupdaterのコードをアップロードする。Workflowの登録は別に行う */
+  /** updater loaderかupdaterのコードをアップロードする。Workflowの登録は別に行う */
   const uploadWorkflow = async (
     worker: { id: string },
     file: keyof Sources,
