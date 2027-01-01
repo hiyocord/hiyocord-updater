@@ -1,5 +1,11 @@
 # hiyocord-updater
 
+## 0.4.0
+
+### Minor Changes
+
+- [#11](https://github.com/hiyocord/hiyocord-updater/pull/11) [`8d2fe52`](https://github.com/hiyocord/hiyocord-updater/commit/8d2fe529ee28c220e6a22229acd7a6d5b60895f6) Thanks [@kurages](https://github.com/kurages)! - サービスの権限が増える更新を、利用者が同意するまで保留する
+
 ## 0.3.1
 
 ### Patch Changes
