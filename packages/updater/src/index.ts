@@ -3,7 +3,8 @@ import { WorkerEntrypoint, WorkflowEntrypoint, type WorkflowEvent, type Workflow
 import { messageOf } from "hiyocord-shared/cloudflare";
 import type { Permission, PublicTarget, UpdateParams, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY, recorded, stepErrorOf } from "hiyocord-shared/update";
-import { lockNexus } from "./lock.ts";
+import { lock } from "./lock.ts";
+import { logged } from "./log.ts";
 import { bindServices, findServices, resolveNexus } from "./nexus.ts";
 import { findRequests, type InstallRequestKey, parseKey } from "./requests.ts";
 import { installService, readService, updateService } from "./services.ts";
@@ -26,18 +27,24 @@ export class Requests extends WorkerEntrypoint<UpdaterEnv> {
   }
 
   /**
-   * 権限が増えるため保留しているサービスを更新する
-   * @param consented 利用者が画面で確認し、同意した権限
-   * @returns WorkflowインスタンスのID
+   * 定期実行を待たずに、サービスを更新する
+   * @param consented 利用者が画面で確認し、同意した権限。なければ空にする
+   * @returns WorkflowインスタンスのID。同じサービスを更新中で、新しく開始しなかった場合はnull
    */
   async update(name: string, consented: Permission[]) {
-    return start(this.env, { type: "service", name, consented });
+    const id = crypto.randomUUID();
+    // 更新ボタンを連打しても、インスタンスを増やさない。同意は、失われないように、更新中でも必ず処理する
+    const isAvailable = await this.env.LOCK.getByName(name).acquire(id);
+    if (!isAvailable && consented.length === 0) {
+      return null;
+    }
+    return start(this.env, { type: "service", name, consented }, id);
   }
 }
 
 export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams> {
   /** 無料プランの外部通信の上限はインスタンスごとに適用されるため、Workerごとにインスタンスを分ける */
-  override async run({ payload, instanceId }: WorkflowEvent<UpdateParams>, step: WorkflowStep) {
+  override async run({ payload, instanceId, timestamp }: WorkflowEvent<UpdateParams>, step: WorkflowStep) {
     const configured: PublicTarget = JSON.parse(this.env.NEXUS);
     if (!payload?.type) {
       return this.startAll(configured, step);
@@ -48,7 +55,9 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
       case "nexus":
         return recorded(this.env, step, nexus.name, "status", () => this.updateNexus(nexus, instanceId, step));
       case "service":
-        return recorded(this.env, step, payload.name, "status", () => this.updateService(nexus, payload, step));
+        return recorded(this.env, step, payload.name, "status", () =>
+          this.updateService(nexus, payload, instanceId, timestamp, step),
+        );
       case "install":
         return recorded(this.env, step, payload.name, "install", () =>
           this.install(nexus, payload.key, instanceId, step),
@@ -57,7 +66,7 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
   }
 
   private async updateNexus(nexus: PublicTarget, id: string, step: WorkflowStep): Promise<UpdateResult> {
-    await lockNexus(this.env, step, id);
+    await lock(this.env, step, "nexus", id);
     const result = await update(this.env, nexus, step);
     try {
       await step.do("bind", RETRY, () => bindServices(this.env, nexus));
@@ -71,14 +80,23 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
     return result;
   }
 
-  private async updateService(nexus: PublicTarget, { name, consented }: ServiceParams, step: WorkflowStep) {
-    const service = await step.do("service", RETRY, () => readService(this.env, nexus, name));
-    return updateService(this.env, nexus, service, step, consented);
+  private async updateService(
+    nexus: PublicTarget,
+    { name, consented }: ServiceParams,
+    id: string,
+    startedAt: Date,
+    step: WorkflowStep,
+  ) {
+    return logged(this.env, step, name, startedAt, async (onStart) => {
+      await lock(this.env, step, name, id);
+      const service = await step.do("service", RETRY, () => readService(this.env, nexus, name));
+      return updateService(this.env, nexus, service, step, { consented, onStart });
+    });
   }
 
   private async install(nexus: PublicTarget, key: string, id: string, step: WorkflowStep) {
     try {
-      await lockNexus(this.env, step, id);
+      await lock(this.env, step, "nexus", id);
       return await installService(this.env, nexus, key, step);
     } finally {
       // 依頼には、利用者が入力したシークレットが含まれることがある

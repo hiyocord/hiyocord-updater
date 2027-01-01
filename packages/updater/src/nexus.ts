@@ -84,13 +84,15 @@ export async function registerManifest(
   env: UpdaterEnv,
   nexus: PublicTarget,
   service: ServiceTarget,
-  { manifest }: Release,
+  { manifest, version }: Release,
 ) {
   if (!manifest) {
     return;
   }
   const content = JSON.stringify({
     ...manifest,
+    // マニフェストのversionは、マニフェストの形式のバージョンなので、別の項目で伝える
+    service_version: version,
     id: service.name,
     base_url: service.url,
     public_key: service.publicKey,

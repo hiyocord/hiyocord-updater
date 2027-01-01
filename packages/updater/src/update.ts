@@ -19,6 +19,7 @@ import type {
   UpdaterEnv,
 } from "hiyocord-shared/types";
 import { deploy, type Found, findUpdate, RETRY, uploadVersion } from "hiyocord-shared/update";
+import type { Versions } from "./log.ts";
 import { createResources, deleteResources, migrate, registerTriggers } from "./resources.ts";
 
 const MAX_HEALTH_CHECKS = 5;
@@ -54,6 +55,8 @@ interface UpdateOptions {
   isRequested?: boolean;
   /** 更新を保留する場合は、その理由を返す */
   review?: (release: Release) => Promise<Held | undefined>;
+  /** 更新を開始する直前に、更新前後のバージョンを伝える */
+  onStart?: (versions: Versions) => void;
   /** 切り替えた直後の処理。失敗したら前のバージョンに戻す */
   afterPromote?: (release: Release) => Promise<void>;
 }
@@ -65,7 +68,7 @@ export async function update(
   env: UpdaterEnv,
   target: PublicTarget,
   step: Step,
-  { release: requested, isRequested, review, afterPromote }: UpdateOptions = {},
+  { release: requested, isRequested, review, onStart, afterPromote }: UpdateOptions = {},
 ): Promise<UpdateResult> {
   const found = await step.do("check", RETRY, async (): Promise<Found> => {
     if (requested) {
@@ -81,6 +84,7 @@ export async function update(
   if (held) {
     return { updated: false, version: found.installed, ...held };
   }
+  onStart?.({ from: found.installed, to: release.version });
   if (!release.health_path) {
     throw new NonRetryableError("health_pathがないため、動作を確認できません");
   }
