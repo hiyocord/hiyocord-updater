@@ -1,0 +1,19 @@
+{
+  "name": "hiyocord-updater",
+  "version": "0.1.0",
+  "private": true,
+  "description": "hiyocordを利用者のCloudflareで自動更新するWorkflow",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "test": "node --import ./test/cloudflare-modules.mjs --test",
+    "pack": "node scripts/pack.mjs release",
+    "smoke": "node scripts/smoke.mjs release"
+  },
+  "devDependencies": {
+    "wrangler": "^4.125.0"
+  }
+}

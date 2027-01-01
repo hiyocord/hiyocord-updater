@@ -1,0 +1,15 @@
+/** 利用者のCloudflareに入れる成果物の取得元と、署名を確かめる公開鍵 */
+export const NEXUS_RELEASE = {
+  id: "hiyocord-nexus",
+  base: "https://github.com/hiyocord/hiyocord-nexus/releases/download",
+  channel: "hiyocord-nexus-stable",
+  publicKey: "MCowBQYDK2VwAyEAcqrWI92Yaxiy4b2lpJeCZQVpFT0fcq4VmDn1l0wUZQs=",
+};
+
+/** 起動役が配置するupdater。releaseワークフローは、署名鍵がこの公開鍵と対になっていなければ失敗する */
+export const UPDATER_RELEASE = {
+  id: "hiyocord-updater",
+  base: "https://github.com/hiyocord/hiyocord-updater/releases/download",
+  channel: "hiyocord-updater-stable",
+  publicKey: "",
+};
