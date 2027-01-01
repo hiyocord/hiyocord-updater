@@ -52,14 +52,22 @@ export async function fakeInternet(options: Options = {}) {
     if (version) {
       return pathname === "/" ? new Response("<html></html>\n") : health(version);
     }
+    const registered = /^\/api\/manifests\/(.+)\/register$/.exec(pathname)?.[1];
+    if (registered) {
+      const content = await env.KV.get(
+        `updater:manifest:${registered}:${new URL(request.url).searchParams.get("sha256")}`,
+      );
+      if (!content) {
+        return new Response(null, { status: 403 });
+      }
+      manifests.push(JSON.parse(content));
+      return new Response();
+    }
     const discarded = /^\/api\/manifests\/(.+)\/discard$/.exec(pathname)?.[1];
     if (discarded) {
       return discardManifest(discarded);
     }
     switch (pathname) {
-      case "/api/manifests":
-        manifests.push(await request.json());
-        return new Response();
       case "/.well-known/nexus-public-key":
         return Response.json({ public_key: "nexus-key" });
       default:
