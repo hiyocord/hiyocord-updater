@@ -48,6 +48,7 @@ nexusとupdaterは、共有するKVを介して連携します。nexusは、依�
 | --- | --- | --- |
 | `updater:request:<名前>:<一意な値>` | nexus | サービスの追加の依頼。処理が終わるとupdaterが削除する |
 | `updater:install:<名前>` | updater | サービスの追加の結果 |
+| `updater:manifest:<Worker名>:<SHA-256>` | updater | nexusに登録するマニフェスト。nexusは、このキーの内容だけを登録する |
 | `updater:discard:<Worker名>` | updater | 追加に失敗したサービスの登録を取り消すための許可。nexusは、このキーがある場合だけ取り消しを受け付ける |
 | `updater:settings` | nexus | `paused`(自動更新を停止するか)、`delay_hours`(検出してから更新するまでの時間。定期実行は1日1回なので、20を指定すると約1日遅れる) |
 | `updater:status:<Worker名>` | updater、updater loader | 最新の更新結果 |
@@ -66,7 +67,7 @@ nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き込�
 5. 成果物の `manifest`(コマンドや権限)をnexusに登録する。IDはWorkerの名前になり、URLと公開鍵はupdaterが設定する
 6. nexusに `SERVICE_<Workerの名前>` というservice bindingを追加する。このbindingは、nexusを更新しても引き継がれる
 
-サービスは、利用者がnexusの画面で承認するまで有効になりません。更新によって権限が変わると、承認待ちに戻ります。追加に失敗した場合は、作成したリソースとnexusへの登録を削除し、失敗した理由を結果に記録します。
+利用者は追加する前に内容を確認しているため、追加したサービスは承認なしで有効になります。更新によって権限が変わった場合も、承認は求めません。利用者がnexusの画面で却下すると無効になり、更新しても無効のままです。追加に失敗した場合は、作成したリソースとnexusへの登録を削除し、失敗した理由を結果に記録します。
 
 ## 成果物
 

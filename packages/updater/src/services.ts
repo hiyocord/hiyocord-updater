@@ -38,10 +38,6 @@ const WAIT_FOR_KV: WorkflowStepConfig = {
   retries: { limit: 15, delay: "5 seconds", backoff: "constant" },
   timeout: "1 minute",
 };
-const REGISTER: WorkflowStepConfig = {
-  retries: { limit: 3, delay: "20 seconds", backoff: "constant" },
-  timeout: "1 minute",
-};
 
 const serviceTag = (nexus: PublicTarget) => `hiyocord-service:${nexus.name}`;
 
@@ -67,12 +63,12 @@ export async function readService(env: UpdaterEnv, nexus: PublicTarget, name: st
   return toTarget(name, worker.url, JSON.parse(source), publicKey);
 }
 
-const register = (nexus: PublicTarget, service: ServiceTarget, release: Release, step: Step) =>
-  step.do("register", REGISTER, () => registerManifest(nexus, service, release));
+const register = (env: UpdaterEnv, nexus: PublicTarget, service: ServiceTarget, release: Release, step: Step) =>
+  step.do("register", WAIT_FOR_KV, () => registerManifest(env, nexus, service, release));
 
 /** サービスを更新し、新しいバージョンのコマンドや権限をnexusに登録する */
 export const updateService = (env: UpdaterEnv, nexus: PublicTarget, service: ServiceTarget, step: Step) =>
-  update(env, service, step, { afterPromote: (release) => register(nexus, service, release, step) });
+  update(env, service, step, { afterPromote: (release) => register(env, nexus, service, release, step) });
 
 /** 仮のWorkerを作成し、更新と同じ手順で本体をデプロイする */
 export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: string, step: Step) {
@@ -106,7 +102,7 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
       release,
       afterPromote: () => {
         mayBeRegistered = release.manifest !== undefined;
-        return register(nexus, service, release, step);
+        return register(env, nexus, service, release, step);
       },
     });
     if (!result.updated) {
@@ -124,7 +120,7 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
         discardManifest(env, nexus, name),
       );
       if (!unregistered) {
-        notes.push(`nexusに${name}の登録が残っている可能性があります。承認せずに削除してください`);
+        notes.push(`nexusに${name}の登録が残っている可能性があります。管理画面で削除してください`);
       }
     }
     throw new NonRetryableError(`${messageOf(e)}(${notes.join("。")})`);

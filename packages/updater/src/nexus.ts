@@ -8,6 +8,7 @@ import {
   type WorkerVersion,
   workersPath,
 } from "hiyocord-shared/cloudflare";
+import { sha256 } from "hiyocord-shared/github";
 import type { PublicTarget, Release, ServiceTarget, UpdaterEnv } from "hiyocord-shared/types";
 
 /** nexusは、サービスのWorkerの名前からbindingの名前を決めて使う */
@@ -57,40 +58,42 @@ export async function getConfigurableVersion(env: UpdaterEnv, nexus: PublicTarge
   return latest;
 }
 
-/** 成果物のマニフェスト(コマンドや権限)をnexusに登録する。利用者がnexusの画面で承認するまで使われない */
-export async function registerManifest(nexus: PublicTarget, service: ServiceTarget, { manifest }: Release) {
+// nexusの認証のないエンドポイントを呼び出す前に、KVにキーを書き込む。nexusは、このキーでupdaterからのリクエストであることを確認する
+const REQUEST_OPTIONS = { expirationTtl: 10 * 60 };
+
+/** 成果物のマニフェスト(コマンドや権限)をnexusに登録する。利用者の承認は不要で、すぐに有効になる */
+export async function registerManifest(
+  env: UpdaterEnv,
+  nexus: PublicTarget,
+  service: ServiceTarget,
+  { manifest }: Release,
+) {
   if (!manifest) {
     return;
   }
-  const response = await fetch(new URL("/api/manifests", nexus.url), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ...manifest,
-      id: service.name,
-      base_url: service.url,
-      public_key: service.publicKey,
-      signature_algorithm: "ed25519",
-    }),
-    signal: AbortSignal.timeout(30_000),
+  const content = JSON.stringify({
+    ...manifest,
+    id: service.name,
+    base_url: service.url,
+    public_key: service.publicKey,
+    signature_algorithm: "ed25519",
   });
-  if (!response.ok) {
-    throw new Error(`nexusに登録できません (${response.status})`);
-  }
+  // KVの古い内容が読まれないように、内容ごとに異なるキーを使う
+  const hash = await sha256(new Blob([content]));
+  await env.KV.put(`updater:manifest:${service.name}:${hash}`, content, REQUEST_OPTIONS);
+  await callNexus(nexus, `/api/manifests/${service.name}/register?sha256=${hash}`, "nexusに登録できません");
 }
 
-/**
- * 追加に失敗したサービスの登録を、承認待ちのものに限って取り消す。
- * 認証のないエンドポイントなので、nexusは、KVに書き込める相手からのリクエストであることをキーの有無で確認する
- */
+/** 追加に失敗したサービスの登録を取り消す */
 export async function discardManifest(env: UpdaterEnv, nexus: PublicTarget, name: string) {
-  await env.KV.put(`updater:discard:${name}`, "1", { expirationTtl: 10 * 60 });
-  const response = await fetch(new URL(`/api/manifests/${name}/discard`, nexus.url), {
-    method: "POST",
-    signal: AbortSignal.timeout(30_000),
-  });
+  await env.KV.put(`updater:discard:${name}`, "1", REQUEST_OPTIONS);
+  await callNexus(nexus, `/api/manifests/${name}/discard`, "nexusへの登録を取り消せません");
+}
+
+async function callNexus(nexus: PublicTarget, path: string, message: string) {
+  const response = await fetch(new URL(path, nexus.url), { method: "POST", signal: AbortSignal.timeout(30_000) });
   if (!response.ok) {
-    throw new Error(`nexusへの登録を取り消せません (${response.status})`);
+    throw new Error(`${message} (${response.status})`);
   }
 }
 
