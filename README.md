@@ -2,8 +2,8 @@
 
 hiyocordを利用者のCloudflareに配置し、自動で更新します。
 
-| | 役割 |
-|---|---|
+|  | 役割 |
+| --- | --- |
 | [installer](packages/installer/README.md) | 画面から入力された値で、nexus、updater、updater loaderを配置する |
 | updater | nexusと各サービスを更新する。nexusから依頼を受けて、サービスを追加する |
 | updater loader | 最新のupdaterを配置する |
@@ -13,9 +13,11 @@ hiyocordを利用者のCloudflareに配置し、自動で更新します。
 - updaterとupdater loaderは、公開URLを持ちません。
 
 ## ドキュメント
+
 - [仕組みと責務](docs/design.md)
 - [手動でデプロイする](docs/deploy.md)
 - [開発に参加する](CONTRIBUTING.md)
 
 ## ライセンス
+
 [MIT](LICENSE)

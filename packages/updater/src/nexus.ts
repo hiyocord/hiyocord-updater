@@ -1,0 +1,91 @@
+/** nexusとサービスをつなぐ */
+import { NonRetryableError } from "cloudflare:workflows";
+import {
+  api,
+  getActiveVersion,
+  getDeployedVersions,
+  getVersion,
+  type WorkerVersion,
+  workersPath,
+} from "hiyocord-shared/cloudflare";
+import type { PublicTarget, Release, ServiceTarget, UpdaterEnv } from "hiyocord-shared/types";
+
+/** nexusは、サービスのWorkerの名前からbindingの名前を組み立てて使う */
+const bindingName = (service: string) => `SERVICE_${service.toUpperCase().replaceAll("-", "_")}`;
+
+/** 追加済みのサービスを、nexusに付けたservice bindingから調べる */
+export async function findServices(env: UpdaterEnv, nexus: PublicTarget) {
+  const { bindings } = await getActiveVersion(env, nexus.name);
+  return bindings.flatMap(({ type, name, service }) =>
+    type === "service" && service && name === bindingName(service) ? [service] : [],
+  );
+}
+
+/** updaterと、新しいサービスへのservice bindingを、nexusに足す */
+export async function bindServices(env: UpdaterEnv, nexus: PublicTarget, services: string[] = []) {
+  const current = await getConfigurableVersion(env, nexus);
+  const connected = new Set(current.bindings.map(({ name }) => name));
+  const wanted = [
+    ["UPDATER", { type: "service", service: env.SELF, entrypoint: "Requests" }] as const,
+    ...services.map((service) => [bindingName(service), { type: "service", service }] as const),
+  ];
+  const missing = wanted.filter(([name]) => !connected.has(name));
+  if (missing.length === 0) {
+    return;
+  }
+  await api(env, "PATCH", `${workersPath(env)}/${nexus.name}/versions/latest?deploy=true`, {
+    env: Object.fromEntries(missing),
+    annotations: { "workers/tag": current.annotations?.["workers/tag"] },
+  });
+}
+
+/**
+ * 設定を変えられる状態の、今の版を返す。
+ * 設定の変更は最後にアップロードした版が元になるので、それが使われていなければ、変更すると別の版に切り替わってしまう
+ */
+export async function getConfigurableVersion(env: UpdaterEnv, nexus: PublicTarget): Promise<WorkerVersion> {
+  const [active, another] = await getDeployedVersions(env, nexus.name);
+  if (!active || another) {
+    throw new Error("nexusを更新中です");
+  }
+  const latest = await getVersion(env, nexus.name, "latest");
+  if (latest.id !== active.version_id) {
+    throw new NonRetryableError(
+      "nexusの更新に失敗した版が残っています。nexusが更新されるまで、サービスを追加できません",
+    );
+  }
+  return latest;
+}
+
+/** 成果物のマニフェスト(コマンドや権限)をnexusに登録する。利用者がnexusの画面で承認するまで使われない */
+export async function registerManifest(nexus: PublicTarget, service: ServiceTarget, { manifest }: Release) {
+  if (!manifest) {
+    return;
+  }
+  const response = await fetch(new URL("/api/manifests", nexus.url), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...manifest,
+      id: service.name,
+      base_url: service.url,
+      public_key: service.publicKey,
+      signature_algorithm: "ed25519",
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    throw new Error(`nexusに登録できません (${response.status})`);
+  }
+}
+
+export async function fetchPublicKey(nexus: PublicTarget) {
+  const response = await fetch(new URL("/.well-known/nexus-public-key", nexus.url), {
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    throw new Error(`nexusの公開鍵を取得できません (${response.status})`);
+  }
+  const { public_key: publicKey } = (await response.json()) as { public_key: string };
+  return publicKey;
+}

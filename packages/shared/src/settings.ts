@@ -1,30 +1,34 @@
-/** updaterとupdater loaderに渡す設定。手動のデプロイと、installerで共有する */
+/** updaterとupdater loaderに渡す設定 */
 import type { PublicTarget, Source, Target } from "./types.ts";
 
 const NEXUS: Source = { id: "hiyocord-nexus", repository: "hiyocord/hiyocord-nexus" };
-const UPDATER: Source = { id: "hiyocord-updater", repository: "hiyocord/hiyocord-updater" };
+export const UPDATER: Source = { id: "hiyocord-updater", repository: "hiyocord/hiyocord-updater" };
 
-export const updaterName = (nexus: string) => `${nexus}-updater`;
-export const loaderName = (nexus: string) => `${nexus}-updater-loader`;
+export const updaterName = (nexusName: string) => `${nexusName}-updater`;
+export const loaderName = (nexusName: string) => `${nexusName}-updater-loader`;
 
-export const updaterSettings = (accountId: string, nexus: { name: string; url: string }) => ({
-  ACCOUNT_ID: accountId,
-  SELF: updaterName(nexus.name),
-  CAN_INSTALL: "1",
-  TARGETS: JSON.stringify([{ name: nexus.name, url: nexus.url, ...NEXUS }] satisfies PublicTarget[]),
-});
+export function updaterSettings(accountId: string, nexus: { name: string; url: string }) {
+  const target: PublicTarget = { ...NEXUS, name: nexus.name, url: nexus.url };
+  return { ACCOUNT_ID: accountId, SELF: updaterName(nexus.name), NEXUS: JSON.stringify(target) };
+}
 
-export const loaderSettings = (accountId: string, nexus: string) => ({
-  ACCOUNT_ID: accountId,
-  TARGET: JSON.stringify({ name: updaterName(nexus), ...UPDATER } satisfies Target),
-});
+export function loaderSettings(accountId: string, nexusName: string) {
+  const target: Target = { ...UPDATER, name: updaterName(nexusName) };
+  return { ACCOUNT_ID: accountId, UPDATER: JSON.stringify(target) };
+}
 
-/** 手動でデプロイするときの値。配布用のビルドでは使わないので、仮の値にする */
-export function readEnv(mode: string | undefined) {
+/** 手動でデプロイするときの値を、環境変数から読む。配布用のビルド(mode: release)では仮の値にする */
+export function readDeployEnv(mode: string | undefined) {
   const read = (name: string) => {
     const value = mode === "release" ? "release" : process.env[name];
-    if (!value) throw new Error(`環境変数 ${name} を設定してください`);
+    if (!value) {
+      throw new Error(`環境変数 ${name} を設定してください`);
+    }
     return value;
   };
-  return { accountId: read("CLOUDFLARE_ACCOUNT_ID"), kv: read("NEXUS_KV_ID"), nexus: { name: read("NEXUS_NAME"), url: read("NEXUS_URL") } };
+  return {
+    accountId: read("CLOUDFLARE_ACCOUNT_ID"),
+    kvId: read("NEXUS_KV_ID"),
+    nexus: { name: read("NEXUS_NAME"), url: read("NEXUS_URL") },
+  };
 }

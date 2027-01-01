@@ -1,6 +1,6 @@
 /**
- * ビルド済みのupdaterを、updater loaderが配置する成果物(bundle.tar.gzとrelease.json)にまとめる。
- * updater loaderは自動で入れ替えないので、成果物には含めない
+ * ビルド済みのupdaterを、配布する成果物(bundle.tar.gzとrelease.json)にまとめる。
+ * installerが使うので、updater loaderも入れる
  *
  * Usage: node scripts/pack.ts <出力先>
  */
@@ -12,21 +12,38 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const [outDir] = process.argv.slice(2);
-if (!outDir) throw new Error("Usage: pack.ts <outDir>");
+if (!outDir) {
+  throw new Error("Usage: pack.ts <outDir>");
+}
 
 const { name, version } = JSON.parse(readFileSync("package.json", "utf8"));
 // 配置したときの設定を引き継ぐ。ここに出る設定を増やすと、配置済みの利用者には自動で入らなくなる
-const output = ".cloudflare/output/v1/workers/default";
-const config: { compatibilityDate: string; compatibilityFlags: string[]; env: Record<string, { type: string }> } = JSON.parse(readFileSync(join(output, "worker.config.json"), "utf8"));
-const bindings = Object.entries(config.env).filter(([, { type }]) => type !== "secret").map(([name]) => ({ type: "inherit", name }));
+const OUTPUT = ".cloudflare/output/v1/workers/default";
+const config: { compatibilityDate: string; compatibilityFlags: string[]; env: Record<string, { type: string }> } =
+  JSON.parse(readFileSync(join(OUTPUT, "worker.config.json"), "utf8"));
+const bindings = Object.entries(config.env)
+  .filter(([, { type }]) => type !== "secret")
+  .map(([name]) => ({ type: "inherit", name }));
 
 const staging = mkdtempSync(join(tmpdir(), "release-"));
 try {
-  cpSync(join(output, "bundle"), join(staging, "worker"), { recursive: true });
+  cpSync(join(OUTPUT, "bundle"), join(staging, "worker"), { recursive: true });
+  cpSync(join("../loader", OUTPUT, "bundle"), join(staging, "loader"), { recursive: true });
   // 同じ入力から同じファイルができるように、順序と属性を固定する
   const tar = execFileSync("tar", [
-    "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "--mode=u=rwX,go=rX", "--format=ustar",
-    "-cf", "-", "-C", staging, "worker",
+    "--sort=name",
+    "--mtime=@0",
+    "--owner=0",
+    "--group=0",
+    "--numeric-owner",
+    "--mode=u=rwX,go=rX",
+    "--format=ustar",
+    "-cf",
+    "-",
+    "-C",
+    staging,
+    "loader",
+    "worker",
   ]);
   const bundle = gzipSync(tar, { level: 9 });
   const release = {

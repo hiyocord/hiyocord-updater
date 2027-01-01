@@ -1,220 +1,182 @@
-/** nexusからの依頼を受けて、サービスのWorkerを作る */
+/** サービスを追加し、更新する */
 import type { WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { api, findActive, messageOf, scriptPath } from "hiyocord-shared/cloudflare";
+import { getActiveVersion, messageOf } from "hiyocord-shared/cloudflare";
+import { downloadRelease } from "hiyocord-shared/github";
 import {
-  createKeyPair, createKv, createWorker, deleteKv, deleteWorker, findWorker, isInstalling, PLACEHOLDER, secretBindings, textBindings, uploadWorker, type Worker,
+  createKeyPair,
+  createKv,
+  createWorker,
+  deleteKv,
+  deleteWorker,
+  findWorker,
+  isPlaceholderReady,
+  kvBindings,
+  PLACEHOLDER,
+  secretBindings,
+  textBindings,
+  uploadWorker,
 } from "hiyocord-shared/provision";
-import { downloadRelease, RETRY } from "hiyocord-shared/release";
-import type { Deployments, InstallRequest, PublicTarget, Release, ServiceTarget, Source, Step, UpdateResult, UpdaterEnv, WorkerVersion } from "hiyocord-shared/types";
+import type { PublicTarget, ServiceTarget, Source, Step, UpdaterEnv } from "hiyocord-shared/types";
+import { RETRY } from "hiyocord-shared/update";
+import { bindServices, fetchPublicKey, getConfigurableVersion, registerManifest } from "./nexus.ts";
+import { readRequest } from "./requests.ts";
+import { update } from "./update.ts";
 
-const REQUEST_PREFIX = "updater:request:";
-/** サービスの取得元。KVではなく、Worker自身の設定に残す */
-const SOURCE_BINDING = "HIYOCORD_SOURCE";
-const PUBLIC_KEY_BINDING = "HIYOCORD_PUBLIC_KEY";
-// KVへの書き込みが、別の場所から見えるようになるまで待つ
-// nexusの更新中は、終わるのを待つ
-const BIND_RETRY: WorkflowStepConfig = { retries: { limit: 10, delay: "15 seconds", backoff: "constant" }, timeout: "2 minutes" };
-const READ_REQUEST: WorkflowStepConfig = { retries: { limit: 15, delay: "5 seconds", backoff: "constant" }, timeout: "1 minute" };
+// 取得元は、後から差し替えられないように、KVではなくサービスのWorkerに残す
+const SOURCE = "HIYOCORD_SOURCE";
+const PUBLIC_KEY = "HIYOCORD_PUBLIC_KEY";
+
+const MAX_WORKER_NAME = 63;
+const MAX_READY_CHECKS = 8;
+
+// 依頼がKVに書かれてから、ほかの場所で読めるようになるまで待つ
+const READ_REQUEST: WorkflowStepConfig = {
+  retries: { limit: 15, delay: "5 seconds", backoff: "constant" },
+  timeout: "1 minute",
+};
+const REGISTER: WorkflowStepConfig = {
+  retries: { limit: 3, delay: "20 seconds", backoff: "constant" },
+  timeout: "1 minute",
+};
+
 const serviceTag = (nexus: PublicTarget) => `hiyocord-service:${nexus.name}`;
-const workers = (env: UpdaterEnv) => `/accounts/${env.ACCOUNT_ID}/workers/workers`;
 
-export interface ServiceRequest {
-  key: string;
-  name: string;
-  /** 依頼ごとの、Workflowの実行のID */
-  id: string;
-}
-
-/**
- * nexusが書いた依頼を探す。キーは「updater:request:<名前>:<依頼ごとに違う値>」。
- * 毎回違うキーにすると、KVに残る古い内容を読まずに済み、同じ依頼を二重に始めることも防げる
- */
-export async function findRequests(env: UpdaterEnv) {
-  const found = await env.KV?.list({ prefix: REQUEST_PREFIX });
-  return (found?.keys ?? []).map(({ name }) => parseKey(name));
-}
-
-/** nexusからキーを直接知らされたとき。一覧に出るまでの遅れを待たずに始められる */
-export function parseKey(key: string): ServiceRequest {
-  if (typeof key !== "string" || !key.startsWith(REQUEST_PREFIX)) throw new Error("依頼のキーが正しくありません");
-  const name = key.slice(REQUEST_PREFIX.length);
-  return { key, name: name.replace(/:.*$/s, ""), id: name.replace(/[^a-zA-Z0-9-]/g, "_").slice(-100) };
-}
-
-/**
- * 追加済みのサービスを、nexusに付けたservice bindingから調べる。
- * アカウントのWorkerの一覧は、回数の制限が厳しいので使わない
- */
-export async function findServices(env: UpdaterEnv, nexus: PublicTarget) {
-  const { current } = await readNexus(env, nexus);
-  return current.bindings.flatMap((it) => (it.type === "service" && it.service && it.name === bindingName(it.service) ? [it.service] : []));
-}
-
-async function readNexus(env: UpdaterEnv, nexus: PublicTarget) {
-  const versions = `${workers(env)}/${nexus.name}/versions`;
-  const { deployments } = await api<Deployments>(env, "GET", `${scriptPath(env, nexus)}/deployments`);
-  const [active, ...others] = deployments[0]?.versions ?? [];
-  if (!active) throw new Error("nexusが配置されていません");
-  return { versions, active, others, current: await api<WorkerVersion>(env, "GET", `${versions}/${active.version_id}`) };
-}
-
-/** サービスのWorkerに残した設定から、更新対象を組み立てる */
-export async function readService(env: UpdaterEnv, nexus: PublicTarget, name: string) {
-  const worker = await findWorker(env, name);
-  if (!worker?.tags.includes(serviceTag(nexus))) throw new NonRetryableError(`${name}はサービスのWorkerではありません`);
-  const current = await findActive(env, name);
-  if (!current) throw new NonRetryableError(`${name}の現在の版を特定できません`);
-  const { bindings } = await api<WorkerVersion>(env, "GET", `${workers(env)}/${name}/versions/${current}`);
-  const source = bindings.find((it) => it.name === SOURCE_BINDING)?.text;
-  const publicKey = bindings.find((it) => it.name === PUBLIC_KEY_BINDING)?.text;
-  if (!source || !publicKey) throw new NonRetryableError(`${name}の取得元が分かりません`);
-  return serviceTarget(name, worker.url, JSON.parse(source), publicKey);
-}
-
-const serviceTarget = (name: string, url: string, source: Source, servicePublicKey: string): ServiceTarget => ({
-  ...source, name, url, servicePublicKey, inherit: [SOURCE_BINDING, PUBLIC_KEY_BINDING],
+const toTarget = (name: string, url: string, source: Source, publicKey: string): ServiceTarget => ({
+  ...source,
+  name,
+  url,
+  publicKey,
+  inherit: [SOURCE, PUBLIC_KEY],
 });
 
-/**
- * 成果物に書かれたマニフェスト(コマンドや権限)をnexusに登録する。
- * 新しいサービスや、権限が変わったサービスは、利用者がnexusの画面で承認するまで使われない
- */
-export async function registerManifest(nexus: PublicTarget, service: ServiceTarget, manifest: Release["manifest"]) {
-  if (!manifest) return;
-  const res = await fetch(new URL("/api/manifests", nexus.url), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ...manifest,
-      // 利用者ごとに違う値と、成果物に決めさせない値
-      id: service.name,
-      base_url: service.url,
-      public_key: service.servicePublicKey,
-      signature_algorithm: "ed25519",
-    }),
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!res.ok) throw new Error(`nexusに登録できません (${res.status})`);
+export async function readService(env: UpdaterEnv, nexus: PublicTarget, name: string) {
+  const worker = await findWorker(env, name);
+  if (!worker?.tags.includes(serviceTag(nexus))) {
+    throw new NonRetryableError(`${name}はサービスのWorkerではありません`);
+  }
+  const { bindings } = await getActiveVersion(env, name);
+  const source = bindings.find((it) => it.name === SOURCE)?.text;
+  const publicKey = bindings.find((it) => it.name === PUBLIC_KEY)?.text;
+  if (!source || !publicKey) {
+    throw new NonRetryableError(`${name}の取得元が分かりません`);
+  }
+  return toTarget(name, worker.url, JSON.parse(source), publicKey);
 }
 
-/** 依頼の内容を確かめる。形式の正しくないものは受け付けない */
-function parseRequest(request: InstallRequest, nexus: PublicTarget) {
-  const { id = "", repository = "" } = request.source ?? {};
-  if (!/^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$/.test(id)) throw new NonRetryableError("サービスのIDが正しくありません");
-  if (!/^[\w-]+\/(?!\.\.?$)[\w.-]+$/.test(repository)) throw new NonRetryableError("取得元が正しくありません");
-  const name = `${nexus.name}-${id}`;
-  // workers.devのURLに使える長さの上限
-  if (name.length > 63) throw new NonRetryableError(`Workerの名前が長すぎます: ${name}`);
-  return { source: { id, repository }, name };
-}
+/** サービスを更新し、新しい版のコマンドや権限をnexusに登録する */
+export const updateService = (env: UpdaterEnv, nexus: PublicTarget, service: ServiceTarget, step: Step) =>
+  update(env, service, step, (release) =>
+    step.do("register", REGISTER, () => registerManifest(nexus, service, release)),
+  );
 
-/**
- * 空のWorkerを用意し、本体はupdateに取り込ませる。失敗したら作ったものを消す
- * @param update 更新対象を受け取り、本体を取り込む処理
- */
-export async function installService(
-  env: UpdaterEnv,
-  nexus: PublicTarget,
-  key: string,
-  step: Step,
-  update: (service: ServiceTarget) => Promise<UpdateResult>,
-) {
-  const readRequest = async () => env.KV?.get<InstallRequest>(key, "json");
-  // ステップの結果は保存されるので、利用者が入力した秘密の値を返さない
-  const { source, name, kv } = await step.do("request", READ_REQUEST, async () => {
-    const request = await readRequest();
-    if (!request) throw new Error("依頼が見つかりません");
-    const parsed = parseRequest(request, nexus);
-    const release = await downloadRelease(parsed.source);
-    const missing = (release.inputs ?? []).filter((it) => it.required !== false && !request.values?.[it.name]);
-    if (missing.length) throw new NonRetryableError(`入力が足りません: ${missing.map((it) => it.label ?? it.name).join("、")}`);
-    return { ...parsed, kv: release.worker.bindings.filter((it) => it.type === "kv_namespace").map((it) => it.name) };
-  });
+/** 仮のWorkerを作り、更新と同じ手順で本体を取り込む */
+export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: string, step: Step) {
+  const { source, name, kvNames } = await step.do("request", READ_REQUEST, () => checkRequest(env, nexus, key));
   await step.do("available", RETRY, async () => {
-    if (await findWorker(env, name)) throw new NonRetryableError(`「${name}」というWorkerが既にあります`);
+    if (await findWorker(env, name)) {
+      throw new NonRetryableError(`「${name}」というWorkerが既にあります`);
+    }
+    await getConfigurableVersion(env, nexus);
   });
 
   const namespaces: Record<string, string> = {};
-  let worker: Worker | undefined;
+  let workerId: string | undefined;
   try {
-    for (const binding of kv) {
-      namespaces[binding] = await step.do(`kv-${binding}`, RETRY, () => createKv(env, `${name}-${binding}`));
+    for (const kvName of kvNames) {
+      namespaces[kvName] = await step.do(`kv-${kvName}`, RETRY, () => createKv(env, `${name}-${kvName}`));
     }
-    const { id: workerId, url } = (worker = await step.do("create", RETRY, () => createWorker(env, name, true, { tags: [serviceTag(nexus)] })));
-    const servicePublicKey = await step.do("prepare", RETRY, async () => {
-      const { values = {} } = (await readRequest()) ?? {};
-      const { publicKey, ...secrets } = await createSecrets(nexus, name);
-      await uploadWorker(env, { id: workerId }, PLACEHOLDER, [
-        ...Object.entries(namespaces).map(([binding, id]) => ({ type: "kv_namespace", name: binding, namespace_id: id })),
-        ...textBindings({ [SOURCE_BINDING]: JSON.stringify(source), [PUBLIC_KEY_BINDING]: publicKey }),
-        ...secretBindings({ ...withoutReserved(values), ...secrets }),
-      ]);
-      return publicKey;
-    });
-    for (let i = 1; i <= 8; i++) {
-      // 作った直後のWorkerは、応答するまで時間がかかることがある
-      await step.sleep(`ready-wait-${i}`, "5 seconds");
-      if (await step.do(`ready-${i}`, RETRY, () => isInstalling(url))) break;
+    const worker = await step.do("create", RETRY, () =>
+      createWorker(env, name, { isPublic: true, tags: [serviceTag(nexus)] }),
+    );
+    workerId = worker.id;
+    const publicKey = await step.do("prepare", RETRY, () =>
+      uploadPlaceholder(env, nexus, key, { id: worker.id, name, source, namespaces }),
+    );
+    await waitUntilReady(worker.url, step);
+
+    const service = toTarget(name, worker.url, source, publicKey);
+    const result = await updateService(env, nexus, service, step);
+    if (!result.updated) {
+      throw new NonRetryableError(result.reason);
     }
-    const result = await update(serviceTarget(name, url, source, servicePublicKey));
-    if (!result.updated) throw new NonRetryableError(result.reason);
-    // ここでつないだサービスだけが、以後の自動更新の対象になる
-    await step.do("bind", BIND_RETRY, () => bindServices(env, nexus, [name]));
-    return { ...result, name, url, workerId, namespaces: Object.values(namespaces) };
+    // nexusにつないだサービスが、以後の自動更新の対象になる
+    await step.do("bind", RETRY, () => bindServices(env, nexus, [name]));
+    return { version: result.version, name, url: worker.url };
   } catch (e) {
     await step.do("discard", RETRY, async () => {
-      if (worker) await deleteWorker(env, worker.id);
-      for (const id of Object.values(namespaces)) await deleteKv(env, id);
+      if (workerId) {
+        await deleteWorker(env, workerId);
+      }
+      for (const id of Object.values(namespaces)) {
+        await deleteKv(env, id);
+      }
     });
     throw new NonRetryableError(`${messageOf(e)}(作りかけのサービスは削除しました)`);
   }
 }
 
-/** nexusは、マニフェストのID(Workerの名前)から同じ名前を組み立てて使う */
-const bindingName = (service: string) => `SERVICE_${service.toUpperCase().replaceAll("-", "_")}`;
+/** ステップの結果はWorkflowsに保存されるので、利用者が入力した値は返さない */
+async function checkRequest(env: UpdaterEnv, nexus: PublicTarget, key: string) {
+  const { source, values } = await readRequest(env, key);
+  const name = `${nexus.name}-${source.id}`;
+  if (name.length > MAX_WORKER_NAME) {
+    throw new NonRetryableError(`Workerの名前が長すぎます: ${name}`);
+  }
 
-/**
- * サービスとupdaterをservice bindingでnexusにつなぐ。nexusのコードは変えない
- * @param services 新しくつなぐサービスのWorkerの名前
- */
-export async function bindServices(env: UpdaterEnv, nexus: PublicTarget, services: string[] = []) {
-  const { versions, active, others, current } = await readNexus(env, nexus);
-  const connected = new Set(current.bindings.filter((it) => it.type === "service").map((it) => it.name));
-  const wanted = {
-    // nexusが、依頼を置いたことをupdaterに知らせるため
-    UPDATER: { type: "service", service: env.SELF, entrypoint: "Requests" },
-    ...Object.fromEntries(services.map((it) => [bindingName(it), { type: "service", service: it }])),
-  };
-  const missing = Object.entries(wanted).filter(([name]) => !connected.has(name));
-  if (!missing.length) return;
+  const { inputs = [], worker } = await downloadRelease(source);
+  const missing = inputs.filter((it) => it.required !== false && !values[it.name]);
+  if (missing.length > 0) {
+    const labels = missing.map((it) => it.label ?? it.name).join("、");
+    throw new NonRetryableError(`入力が足りません: ${labels}`);
+  }
 
-  // 変更は最後にアップロードした版が元になる。更新中や、失敗した版が残っているときに、それを配置しないようにする
-  const latest = await api<WorkerVersion>(env, "GET", `${versions}/latest`);
-  if (others.length || latest.id !== active.version_id) throw new Error("nexusの最後の版が使われていないため、サービスをつなげません");
-  await api(env, "PATCH", `${versions}/latest?deploy=true`, {
-    env: Object.fromEntries(missing),
-    // どの版が入っているかを、更新の判断に使う
-    annotations: { "workers/tag": current.annotations?.["workers/tag"] },
-  });
+  const kvNames = worker.bindings.filter((it) => it.type === "kv_namespace").map((it) => it.name);
+  return { source, name, kvNames };
 }
 
-/** updaterが決める設定と同じ名前の入力は使わない */
-const withoutReserved = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([name]) => !name.startsWith("HIYOCORD_")));
+interface NewService {
+  id: string;
+  name: string;
+  source: Source;
+  namespaces: Record<string, string>;
+}
 
-/** nexusとサービスが互いを確かめるための鍵。秘密鍵はサービスのWorkerにだけ残す */
-async function createSecrets(nexus: PublicTarget, name: string) {
-  const res = await fetch(new URL("/.well-known/nexus-public-key", nexus.url), { signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new Error(`nexusの公開鍵を取得できません (${res.status})`);
-  const { public_key: nexusKey } = (await res.json()) as { public_key: string };
-  const { publicKey, privateKey, algorithm } = await createKeyPair();
-  return {
-    NEXUS_URL: nexus.url,
-    // nexusに登録するときのID
-    HIYOCORD_MANIFEST_ID: name,
-    NEXUS_PUBLIC_KEY: nexusKey,
-    publicKey,
-    HIYOCORD_PRIVATE_KEY: privateKey,
-    HIYOCORD_KEY_ALGORITHM: algorithm,
-  };
+/** @returns サービスの公開鍵 */
+async function uploadPlaceholder(
+  env: UpdaterEnv,
+  nexus: PublicTarget,
+  key: string,
+  { id, name, source, namespaces }: NewService,
+) {
+  const { values } = await readRequest(env, key);
+  const keys = await createKeyPair();
+  // HIYOCORD_で始まる名前は、updaterが決める値に使う
+  const inputs = Object.fromEntries(Object.entries(values).filter(([input]) => !input.startsWith("HIYOCORD_")));
+  await uploadWorker(env, id, {
+    code: PLACEHOLDER,
+    bindings: [
+      ...kvBindings(namespaces),
+      ...textBindings({ [SOURCE]: JSON.stringify(source), [PUBLIC_KEY]: keys.publicKey }),
+      ...secretBindings({
+        ...inputs,
+        NEXUS_URL: nexus.url,
+        NEXUS_PUBLIC_KEY: await fetchPublicKey(nexus),
+        HIYOCORD_MANIFEST_ID: name,
+        HIYOCORD_PRIVATE_KEY: keys.privateKey,
+        HIYOCORD_KEY_ALGORITHM: keys.algorithm,
+      }),
+    ],
+  });
+  return keys.publicKey;
+}
+
+async function waitUntilReady(url: string, step: Step) {
+  for (let i = 1; i <= MAX_READY_CHECKS; i++) {
+    await step.sleep(`ready-wait-${i}`, "5 seconds");
+    if (await step.do(`ready-${i}`, RETRY, () => isPlaceholderReady(url))) {
+      return;
+    }
+  }
+  throw new NonRetryableError("作ったWorkerが応答しません");
 }

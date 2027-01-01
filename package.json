@@ -9,15 +9,20 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w hiyocord-updater -w hiyocord-updater-loader -w hiyocord-installer",
-    "typecheck": "npm run build && tsc",
+    "build": "npm run build --workspaces --if-present",
+    "check": "npm run build && biome ci && tsc",
+    "format": "biome check --write",
     "test": "npm test --workspaces --if-present"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@cloudflare/vite-plugin": "^2.2.3",
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261229.1",
     "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
     "cf": "^1.4.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.6",

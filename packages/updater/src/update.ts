@@ -1,0 +1,164 @@
+/** 新しい版の動作を確かめてから切り替える */
+import { NonRetryableError } from "cloudflare:workflows";
+import { api, messageOf, scriptPath } from "hiyocord-shared/cloudflare";
+import { downloadFiles, sha256 } from "hiyocord-shared/github";
+import type { PublicTarget, Release, Step, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
+import { deploy, findUpdate, RETRY, uploadVersion } from "hiyocord-shared/update";
+
+const MAX_HEALTH_CHECKS = 5;
+
+const CONTENT_TYPES: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  json: "application/json",
+  svg: "image/svg+xml",
+  png: "image/png",
+  ico: "image/x-icon",
+  webp: "image/webp",
+  woff2: "font/woff2",
+};
+
+/** アップロード済みの静的ファイル */
+interface Assets {
+  token: string;
+  /** index.htmlのハッシュ */
+  index: string;
+}
+
+/**
+ * 無料プランのCPU時間の上限はステップごとなので、重い処理を別々のステップに分ける
+ * @param beforePromote 切り替える直前の処理。失敗したら前の版に戻す
+ */
+export async function update(
+  env: UpdaterEnv,
+  target: PublicTarget,
+  step: Step,
+  beforePromote?: (release: Release) => Promise<void>,
+): Promise<UpdateResult> {
+  const found = await step.do("check", RETRY, () => findUpdate(env, target));
+  if (found.skipped !== undefined) {
+    return { updated: false, version: found.installed, reason: found.skipped };
+  }
+  const { release, current } = found;
+  if (!release.health_path) {
+    throw new NonRetryableError("動作を確かめる方法がない成果物です");
+  }
+
+  let assets: Assets | undefined;
+  if (release.worker.assets) {
+    assets = await step.do("assets", RETRY, () => uploadAssets(env, target, release));
+  }
+  const version = await step.do("code", RETRY, () => uploadVersion(env, target, release, assets?.token));
+  try {
+    // 0%で配置すると、利用者には前の版が応答したまま、新しい版だけを指定して呼び出せる
+    await step.do("stage", RETRY, () => deploy(env, target, { [current]: 100, [version]: 0 }));
+    await waitUntilHealthy(step, { url: target.url, name: target.name, path: release.health_path, version, assets });
+    await beforePromote?.(release);
+    await step.do("promote", RETRY, () => deploy(env, target, { [version]: 100 }));
+  } catch (e) {
+    await step.do("restore", RETRY, () => deploy(env, target, { [current]: 100 }));
+    throw new NonRetryableError(`${messageOf(e)}(前の版に戻しました)`);
+  }
+  return { updated: true, version: release.version };
+}
+
+interface HealthCheck {
+  url: string;
+  name: string;
+  path: string;
+  version: string;
+  assets?: Assets;
+}
+
+async function waitUntilHealthy(step: Step, check: HealthCheck) {
+  let problem: string | null = null;
+  for (let i = 1; i <= MAX_HEALTH_CHECKS; i++) {
+    // 配置が行き渡るまでは、前の版が応答することがある
+    await step.sleep(`health-wait-${i}`, "3 seconds");
+    problem = await step.do(`health-${i}`, RETRY, () => findProblem(check).catch(messageOf));
+    if (!problem) {
+      return;
+    }
+  }
+  throw new NonRetryableError(`新しい版の動作を確認できません: ${problem}`);
+}
+
+async function findProblem({ url, name, path, version, assets }: HealthCheck) {
+  const request = (pathname: string) =>
+    fetch(new URL(pathname, url), {
+      headers: { "Cloudflare-Workers-Version-Overrides": `${name}="${version}"` },
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+
+  if (assets) {
+    const response = await request("/");
+    const body = new Uint8Array(await response.arrayBuffer());
+    if (response.status !== 200 || (await sha256(body)) !== assets.index) {
+      return `/ が新しい版の画面ではない (${response.status})`;
+    }
+  }
+
+  const response = await request(path);
+  if (response.status !== 200) {
+    return `${path} が ${response.status} を返した`;
+  }
+  const { version_id: responded } = (await response.json()) as { version_id?: string };
+  if (responded !== version) {
+    return `${path} に前の版が応答した`;
+  }
+  return null;
+}
+
+/** 静的ファイルを送る。今の版と同じファイルは、Cloudflareが省いてくれる */
+async function uploadAssets(env: UpdaterEnv, target: PublicTarget, release: Release): Promise<Assets> {
+  const files = await downloadFiles(target, release);
+  const index = files.get("assets/index.html");
+  if (!index) {
+    throw new NonRetryableError("画面のindex.htmlがありません");
+  }
+
+  const manifest: Record<string, { hash: string; size: number }> = {};
+  const uploads = new Map<string, File>();
+  for (const [path, content] of files) {
+    if (path.startsWith("assets/")) {
+      const name = path.slice("assets".length);
+      if (name === "/_headers" || name === "/_redirects") {
+        throw new NonRetryableError(`${name}には対応していません`);
+      }
+      const extension = /\.([^./]*)$/.exec(name)?.[1] ?? "";
+      // 種類(Content-Type)もハッシュごとに保存されるので、拡張子も含めて計算する
+      const hash = (await sha256(new Blob([content, extension]))).slice(0, 32);
+      const type = CONTENT_TYPES[extension] ?? "application/octet-stream";
+      manifest[name] = { hash, size: content.length };
+      uploads.set(hash, new File([toBase64(content)], hash, { type }));
+    }
+  }
+
+  const session = await api<{ jwt: string; buckets?: string[][] }>(
+    env,
+    "POST",
+    `${scriptPath(env, target.name)}/assets-upload-session`,
+    { manifest },
+  );
+  let token = session.jwt;
+  for (const hashes of session.buckets ?? []) {
+    const form = new FormData();
+    for (const hash of hashes) {
+      const file = uploads.get(hash);
+      if (!file) {
+        throw new NonRetryableError("送っていないファイルを求められました");
+      }
+      form.set(hash, file);
+    }
+    const path = `/accounts/${env.ACCOUNT_ID}/workers/assets/upload?base64=true`;
+    const uploaded = await api<{ jwt?: string } | null>(env, "POST", path, form, session.jwt);
+    // 最後のファイルを送ると、配置に使うトークンが返る
+    token = uploaded?.jwt ?? token;
+  }
+  return { token, index: await sha256(index) };
+}
+
+const toBase64 = ({ buffer, byteOffset, length }: Uint8Array<ArrayBuffer>) =>
+  Buffer.from(buffer, byteOffset, length).toString("base64");

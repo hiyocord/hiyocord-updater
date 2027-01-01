@@ -1,9 +1,9 @@
-/** Cloudflare API。updater、updater loader、installerが共有する */
-import type { BaseEnv, Deployments } from "./types.ts";
+/** Cloudflare API */
+import type { Account } from "./types.ts";
 
 const API = "https://api.cloudflare.com/client/v4";
-
-export const scriptPath = (env: BaseEnv, target: { name: string }) => `/accounts/${env.ACCOUNT_ID}/workers/scripts/${target.name}`;
+const MAX_RATE_LIMIT_RETRIES = 3;
+const MAX_RATE_LIMIT_WAIT_SECONDS = 20;
 
 interface ApiResponse<T> {
   success?: boolean;
@@ -11,46 +11,93 @@ interface ApiResponse<T> {
   errors?: { code: number; message: string }[];
 }
 
+export interface WorkerVersion {
+  id: string;
+  annotations?: { "workers/tag"?: string };
+  bindings: { type: string; name: string; text?: string; service?: string; namespace_id?: string }[];
+}
+
+export interface DeployedVersion {
+  version_id: string;
+  percentage: number;
+}
+
 export class ApiError extends Error {
   readonly status: number;
+
   constructor(message: string, status: number) {
     super(message);
     this.status = status;
   }
 }
 
-/** Cloudflare APIを呼び出す。応答の形は検証しないので、Tは使う側が書く */
-export async function api<T = unknown>(env: BaseEnv, method: string, path: string, body?: object, token = env.UPDATE_TOKEN): Promise<T> {
-  const form = body instanceof FormData ? body : undefined;
-  const json = body && !form;
-  const contentType = method === "PATCH" ? "application/merge-patch+json" : "application/json";
-  const request = () => fetch(`${API}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, ...(json && { "Content-Type": contentType }) },
-    body: json ? JSON.stringify(body) : form,
-    signal: AbortSignal.timeout(60_000),
-  });
-  let res = await request();
-  // 回数の制限に当たったら、指定された時間だけ待ってやり直す
-  for (let i = 0; res.status === 429 && i < 3; i++) {
-    await res.body?.cancel();
-    const seconds = Number(res.headers.get("Retry-After") ?? 10);
-    await new Promise((resolve) => setTimeout(resolve, Math.min(seconds || 10, 20) * 1000));
-    res = await request();
+/** 応答の形は検証しないので、Tは呼び出す側が書く */
+export async function api<T = unknown>(
+  account: Account,
+  method: string,
+  path: string,
+  body?: object,
+  token = account.UPDATE_TOKEN,
+): Promise<T> {
+  const headers = new Headers({ Authorization: `Bearer ${token}` });
+  let payload: BodyInit | undefined;
+  if (body instanceof FormData) {
+    payload = body;
+  } else if (body) {
+    headers.set("Content-Type", method === "PATCH" ? "application/merge-patch+json" : "application/json");
+    payload = JSON.stringify(body);
   }
-  const result = (await res.json().catch(() => ({}))) as ApiResponse<T>;
-  if (!res.ok || result.success === false) {
-    const errors = (result.errors ?? []).map((it) => `${it.code}: ${it.message}`).join(", ");
-    // パスにはアカウントIDが含まれるので、末尾だけを出す
-    throw new ApiError(`${method} ${path.replace(/\?.*$/, "").split("/").at(-1)} に失敗 (${res.status} ${errors})`, res.status);
+
+  const response = await fetchWithinRateLimit(() =>
+    fetch(`${API}${path}`, { method, headers, body: payload, signal: AbortSignal.timeout(60_000) }),
+  );
+  const json = (await response.json().catch(() => ({}))) as ApiResponse<T>;
+  if (!response.ok || json.success === false) {
+    const errors = (json.errors ?? []).map(({ code, message }) => `${code}: ${message}`).join(", ");
+    // アカウントIDを出さないように、パスは末尾だけにする
+    const resource = path.replace(/\?.*$/, "").split("/").at(-1);
+    throw new ApiError(`${method} ${resource} に失敗 (${response.status} ${errors})`, response.status);
   }
-  return result.result;
+  return json.result;
 }
 
-/** 100%で配置されている版。切り替えの途中なら見つからない */
-export async function findActive(env: BaseEnv, name: string) {
-  const { deployments } = await api<Deployments>(env, "GET", `${scriptPath(env, { name })}/deployments`);
-  return deployments[0]?.versions.find((it) => it.percentage === 100)?.version_id;
+async function fetchWithinRateLimit(request: () => Promise<Response>) {
+  let response = await request();
+  for (let retry = 0; response.status === 429 && retry < MAX_RATE_LIMIT_RETRIES; retry++) {
+    await response.body?.cancel();
+    const seconds = Number(response.headers.get("Retry-After")) || 10;
+    await sleep(Math.min(seconds, MAX_RATE_LIMIT_WAIT_SECONDS) * 1000);
+    response = await request();
+  }
+  return response;
 }
 
-export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export const workersPath = (account: Account) => `/accounts/${account.ACCOUNT_ID}/workers/workers`;
+
+export const scriptPath = (account: Account, name: string) => `/accounts/${account.ACCOUNT_ID}/workers/scripts/${name}`;
+
+export const getVersion = (account: Account, name: string, version: string) =>
+  api<WorkerVersion>(account, "GET", `${workersPath(account)}/${name}/versions/${version}`);
+
+/** 今配置されている版。切り替えの途中なら2つある */
+export async function getDeployedVersions(account: Account, name: string) {
+  const { deployments } = await api<{ deployments: { versions: DeployedVersion[] }[] }>(
+    account,
+    "GET",
+    `${scriptPath(account, name)}/deployments`,
+  );
+  return deployments[0]?.versions ?? [];
+}
+
+export async function getActiveVersion(account: Account, name: string) {
+  const versions = await getDeployedVersions(account, name);
+  const active = versions.find((it) => it.percentage === 100);
+  if (!active) {
+    throw new Error(`${name}の現在の版を特定できません`);
+  }
+  return getVersion(account, name, active.version_id);
+}
+
+export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));

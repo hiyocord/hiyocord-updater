@@ -7,7 +7,8 @@
   "type": "module",
   "scripts": {
     "build": "cf build --mode release",
-    "pack": "npm run build && node scripts/pack.ts release",
+    "pack": "npm run build && npm run build -w hiyocord-updater-loader && node scripts/pack.ts release",
+    "pretest": "npm run build && npm run build -w hiyocord-updater-loader",
     "test": "vitest run",
     "deploy": "cf deploy"
   }

@@ -1,27 +1,27 @@
 import type { WorkflowSleepDuration, WorkflowStepConfig } from "cloudflare:workers";
 
-/** 更新対象 */
+/** 成果物の取得元 */
+export interface Source {
+  id: string;
+  /** GitHubのリポジトリ。「所有者/名前」 */
+  repository: string;
+}
+
+/** 更新するWorker */
 export interface Target extends Source {
-  /** Workerの名前 */
   name: string;
-  /** workers.devなどのURL。updater loaderが配置するupdaterにはない */
-  url?: string;
-  /** 成果物には書かれていないが、引き継ぐ設定 */
+  /** 成果物には書かれていないが、今の版から引き継ぐ設定の名前 */
   inherit?: string[];
 }
 
-/** URLを持つ更新対象 */
-export type PublicTarget = Target & { url: string };
+/** URLを持つWorker。切り替える前に動作を確かめられる */
+export interface PublicTarget extends Target {
+  url: string;
+}
 
-/** サービス。servicePublicKeyは、nexusがサービスを確かめる鍵 */
-export type ServiceTarget = PublicTarget & { servicePublicKey: string };
-
-/** 成果物の取得元 */
-export interface Source {
-  /** 成果物のID */
-  id: string;
-  /** GitHubのリポジトリ。「所有者/名前」。「<ID>@<版>」というタグのReleaseを使う */
-  repository: string;
+export interface ServiceTarget extends PublicTarget {
+  /** nexusがサービスを確かめる鍵 */
+  publicKey: string;
 }
 
 /** 成果物に付けるrelease.json */
@@ -29,7 +29,7 @@ export interface Release {
   schema_version: 1;
   id: string;
   version: string;
-  /** 動作を確かめるURL。200と、応答した版のID(version_id)を返す */
+  /** 200と、応答した版のID(version_id)を返すパス */
   health_path?: string;
   worker: {
     main_module: string;
@@ -45,55 +45,44 @@ export interface Release {
   inputs?: { name: string; label?: string; required?: boolean }[];
 }
 
-/** updater loaderとupdaterに共通する設定 */
-export interface BaseEnv {
+/** Cloudflareを操作するための設定 */
+export interface Account {
   ACCOUNT_ID: string;
   UPDATE_TOKEN: string;
+}
+
+interface WorkflowEnv extends Account {
   /** nexusと共有する */
-  KV?: KVNamespace;
+  KV: KVNamespace;
 }
 
-export interface LoaderEnv extends BaseEnv {
-  TARGET: string;
+export interface LoaderEnv extends WorkflowEnv {
+  /** Target */
+  UPDATER: string;
 }
 
-export interface UpdaterEnv extends BaseEnv {
-  TARGETS: string;
+export interface UpdaterEnv extends WorkflowEnv {
+  /** PublicTarget */
+  NEXUS: string;
+  /** updater自身の名前 */
+  SELF: string;
   UPDATE: Workflow<UpdateParams>;
-  SELF?: string;
-  CAN_INSTALL?: string;
 }
 
-/** どれもなければ、定期実行として対象ごとの実行を始める */
-export interface UpdateParams {
-  target?: string;
-  service?: string;
-  install?: { key: string; name: string };
-}
+/** 省略すると、定期実行としてほかの実行を始める */
+export type UpdateParams =
+  { type: "nexus" } | { type: "service"; name: string } | { type: "install"; name: string; key: string };
 
-export type UpdateResult =
-  | { updated: false; version?: string; reason: string }
-  | { updated: true; version: string; versionId: string; manifest?: Release["manifest"] };
+export type UpdateResult = { updated: false; version?: string; reason: string } | { updated: true; version: string };
 
-/** サービスを追加する依頼。nexusがKVに書く */
+/** nexusがKVに書く、サービスを追加する依頼 */
 export interface InstallRequest {
   source?: Partial<Source>;
   values?: Record<string, string>;
 }
 
-/** 使うものだけに絞った、Workflowのステップ */
+/** Workflowのステップのうち、使うもの */
 export interface Step {
   do<T>(name: string, config: WorkflowStepConfig, callback: () => Promise<T>): Promise<T>;
   sleep(name: string, duration: WorkflowSleepDuration): Promise<void>;
-}
-
-/** Cloudflare APIが返す版。検証せずに使うので、必要な項目だけを書く */
-export interface WorkerVersion {
-  id: string;
-  annotations?: { "workers/tag"?: string };
-  bindings: { type: string; name: string; text?: string; service?: string; namespace_id?: string }[];
-}
-
-export interface Deployments {
-  deployments: { versions: { version_id: string; percentage: number }[] }[];
 }

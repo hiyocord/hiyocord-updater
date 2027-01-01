@@ -3,6 +3,7 @@
 installerを使わず、自分でビルドしたupdaterとupdater loaderを配置する手順です。
 
 ## 用意するもの
+
 - Node.js 22.19以上
 - 配置済みの[nexus](https://github.com/hiyocord/hiyocord-nexus/tree/master/packages/hiyocord-nexus)。Workerの名前、URL、KVのIDを使います
 
@@ -19,6 +20,7 @@ export NEXUS_KV_ID=<nexusのKVのID>
 ```
 
 ## 1. updaterを配置する
+
 [APIトークン](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)を、自分のアカウントを対象に、次の権限で作ります。名前はCloudflare APIでの表記です。
 
 - `Workers Admin`
@@ -37,8 +39,9 @@ npm run deploy -w hiyocord-updater -- --secrets-file secrets.json
 `<nexusの名前>-updater` というWorkerができます。
 
 ## 2. 動作を確かめる
+
 ```bash
-npx cf workflows instances create "$NEXUS_NAME-updater" --params "{\"target\":\"$NEXUS_NAME\"}"
+npx cf workflows instances create "$NEXUS_NAME-updater" --params '{"type":"nexus"}'
 ```
 
 結果は、Cloudflareの画面の **Workflows** で確かめます。
@@ -46,6 +49,7 @@ npx cf workflows instances create "$NEXUS_NAME-updater" --params "{\"target\":\"
 手動で配置したnexusには版のタグがないので、**最初の実行で、配布中の版に入れ替わります。** 成功すると、nexusに `UPDATER` というservice bindingが付き、管理画面からサービスを追加できるようになります。
 
 ## 3. updater loaderを配置する
+
 updaterを自分で更新する場合は、不要です。**updaterの最初のReleaseが出るまで、この手順は使えません。**
 
 APIトークンは、`Individual Workers Editor` の権限で、`<nexusの名前>-updater` だけを対象にして作ります。1と同じように `packages/loader/secrets.json` に書きます。

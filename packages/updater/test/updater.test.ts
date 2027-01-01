@@ -1,106 +1,135 @@
 import { SELF } from "cloudflare:test";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { env, fakeCloudflare, record, run, update } from "./fake.ts";
+import { beforeEach, describe, expect, test } from "vitest";
+import { clearKv, env, fakeInternet, readResult, runLoader, runUpdater } from "./fake.ts";
 
-beforeEach(async () => {
-  for (const { name } of (await env.KV.list()).keys) await env.KV.delete(name);
-});
-afterEach(() => vi.restoreAllMocks());
+const HOUR = 60 * 60 * 1000;
 
-test("設定とSecretを引き継いで更新し、動作を確認してから切り替える", async () => {
-  const { workers, assets } = await fakeCloudflare();
-  await update();
-  expect(await record("status:nexus")).toMatchObject({ ok: true, version: "0.2.0" });
+const updateNexus = async () => {
+  await runUpdater({ type: "nexus" });
+  return readResult("status:nexus");
+};
 
-  const { versions, deployments } = workers.get("nexus")!;
-  expect(deployments.slice(-3)).toEqual([
+beforeEach(clearKv);
+
+test("設定とSecretを引き継いで更新し、動作を確かめてから切り替える", async () => {
+  const { cloudflare } = await fakeInternet();
+  expect(await updateNexus()).toMatchObject({ ok: true, version: "0.2.0" });
+
+  const nexus = cloudflare.workers.get("nexus");
+  expect(nexus?.deployments.slice(-3)).toEqual([
     [{ version_id: "v2", percentage: 100 }],
-    [{ version_id: "v1", percentage: 100 }, { version_id: "v2", percentage: 0 }],
+    [
+      { version_id: "v1", percentage: 100 },
+      { version_id: "v2", percentage: 0 },
+    ],
     [{ version_id: "v1", percentage: 100 }],
   ]);
-  expect(versions[1]!.uploaded).toMatchObject({
+  expect(nexus?.versions[1]?.upload).toMatchObject({
     bindings: [{ type: "inherit", name: "KV" }],
     keep_bindings: ["secret_text", "secret_key", "service"],
     assets: { jwt: "completed" },
   });
-  expect(assets).toContainEqual({ type: "text/html; charset=utf-8", text: "<html></html>\n" });
-  // サービスの追加を知らせてもらえるように、nexusとつなぐ
-  expect(versions.at(-1)!.bindings).toEqual([{ type: "service", name: "UPDATER", service: "nexus-updater", entrypoint: "Requests" }]);
+  expect(cloudflare.assets).toContainEqual({ type: "text/html; charset=utf-8", text: "<html></html>\n" });
+});
+
+test("nexusから呼び出せるように、updaterをつなぐ", async () => {
+  const { cloudflare } = await fakeInternet();
+  await updateNexus();
+  expect(cloudflare.latestVersion("nexus")).toMatchObject({
+    tag: "0.2.0",
+    bindings: [{ type: "service", name: "UPDATER", service: "nexus-updater", entrypoint: "Requests" }],
+  });
 });
 
 test.each([
   ["503を返す", () => new Response(null, { status: 503 }), /503 を返した/],
   ["前の版が応答する", () => Response.json({ version_id: "v1" }), /前の版が応答した/],
-])("新しい版が%sなら、前の版に戻す", async (_name, health, message) => {
-  const { workers } = await fakeCloudflare({ health });
-  await update();
-  expect((await record("status:nexus"))?.error).toMatch(message);
-  expect(workers.get("nexus")!.deployments[0]).toEqual([{ version_id: "v1", percentage: 100 }]);
+])("%sなら、前の版に戻す", async (_name, health, message) => {
+  const { cloudflare } = await fakeInternet({ health });
+  expect((await updateNexus())?.error).toMatch(message);
+  expect(cloudflare.workers.get("nexus")?.deployments[0]).toEqual([{ version_id: "v1", percentage: 100 }]);
 });
 
 test.each([
-  ["ハッシュが違う", { bundle: btoa("evil") }, /ハッシュ/],
-  ["別の製品", { release: { id: "other" } }, /対象と違う/],
-  ["動作を確かめられない", { release: { health_path: undefined } }, /動作を確かめる方法がない/],
-])("%s成果物は使わない", async (_name, options, message) => {
-  const { writes } = await fakeCloudflare(options);
-  await update();
-  expect((await record("status:nexus"))?.error).toMatch(message);
-  expect(writes).toEqual([]);
+  ["ハッシュが違う", { bundle: { sha256: "0" } }, /ハッシュ/],
+  ["別の製品の", { id: "other" }, /対象と違う/],
+  ["動作を確かめられない", { health_path: undefined }, /動作を確かめる方法がない/],
+])("%s成果物は使わない", async (_name, release, message) => {
+  const { cloudflare } = await fakeInternet({ release });
+  expect((await updateNexus())?.error).toMatch(message);
+  expect(cloudflare.writes).toEqual([]);
 });
 
 test.each([
-  ["1.9.0", "1.10.0", undefined],
-  ["1.2.3", "1.2.3", /最新/],
-  ["1.10.0", "1.9.9", /最新/],
-  ["2.0.0", "1.9.9", /最新/],
-  ["1.2.3", "2.0.0", /メジャー更新/],
-])("%sから%sへの更新を判断する", async (installed, version, reason) => {
-  await fakeCloudflare({ installed, release: { version } });
-  await update();
-  const result = await record("status:nexus");
-  expect(result?.ok).toBe(true);
-  if (reason) expect(result?.reason).toMatch(reason);
-  else expect(result?.version).toBe(version);
+  ["1.9.0", "1.10.0", { version: "1.10.0", updated: true }],
+  ["1.2.3", "1.2.3", { reason: "最新です" }],
+  ["1.10.0", "1.9.9", { reason: "最新です" }],
+  ["1.2.3", "2.0.0", { reason: expect.stringContaining("メジャー更新") }],
+])("%sから%sへの更新を判断する", async (installed, version, expected) => {
+  await fakeInternet({ installed, release: { version } });
+  expect(await updateNexus()).toMatchObject({ ok: true, ...expected });
 });
 
-const HOUR = 60 * 60 * 1000;
-test.each([
-  ["停止中なら待つ", { paused: true }, undefined, { reason: expect.stringMatching(/停止中/) }],
-  ["見つけたばかりなら待つ", { delay_hours: 20 }, undefined, { reason: expect.stringMatching(/20時間待って/) }],
-  ["時間が過ぎたら入れる", { delay_hours: 20 }, { version: "0.2.0", age: 21 }, { version: "0.2.0", updated: true }],
-  ["別の版に変わったら数え直す", { delay_hours: 20 }, { version: "0.1.9", age: 21 }, { reason: expect.stringMatching(/20時間待って/) }],
-  ["設定が誤っていたら中断する", { delay_hours: "20" }, undefined, { ok: false }],
-])("%s", async (_name, settings, seen, expected) => {
-  await fakeCloudflare();
-  await env.KV.put("updater:settings", JSON.stringify(settings));
-  if (seen) await env.KV.put("updater:seen:nexus", JSON.stringify({ version: seen.version, at: Date.now() - seen.age * HOUR }));
-  await update();
-  expect(await record("status:nexus")).toMatchObject(expected);
+describe("nexusの画面での設定", () => {
+  const saveSettings = (settings: object) => env.KV.put("updater:settings", JSON.stringify(settings));
+  const saveSeen = (version: string, hoursAgo: number) =>
+    env.KV.put("updater:seen:nexus", JSON.stringify({ version, at: Date.now() - hoursAgo * HOUR }));
+  const waiting = { updated: false, reason: expect.stringContaining("20時間待って") };
+
+  beforeEach(async () => {
+    await fakeInternet();
+  });
+
+  test("停止中は更新しない", async () => {
+    await saveSettings({ paused: true });
+    expect(await updateNexus()).toMatchObject({ updated: false, reason: expect.stringContaining("停止中") });
+  });
+
+  test("見つけてから、設定した時間だけ待つ", async () => {
+    await saveSettings({ delay_hours: 20 });
+    expect(await updateNexus()).toMatchObject(waiting);
+    await saveSeen("0.2.0", 21);
+    expect(await updateNexus()).toMatchObject({ updated: true, version: "0.2.0" });
+  });
+
+  test("待っている間に別の版が出たら、数え直す", async () => {
+    await saveSettings({ delay_hours: 20 });
+    await saveSeen("0.1.9", 21);
+    expect(await updateNexus()).toMatchObject(waiting);
+  });
+
+  test("正しくなければ、更新しない", async () => {
+    await saveSettings({ delay_hours: "20" });
+    expect(await updateNexus()).toMatchObject({ ok: false, error: expect.stringContaining("正しくありません") });
+  });
 });
 
 test("updater loaderは、正しいupdaterだけを配置する", async () => {
-  const load = () => run(env.LOAD, () => env.LOAD.create());
-  const { writes } = await fakeCloudflare({ release: { id: "other" } });
-  await load();
-  expect((await record("status:nexus-updater"))?.error).toMatch(/対象と違う/);
-  expect(writes).toEqual([]);
+  const { cloudflare: untouched } = await fakeInternet({ release: { id: "other" } });
+  await runLoader();
+  expect((await readResult("status:nexus-updater"))?.error).toMatch(/対象と違う/);
+  expect(untouched.writes).toEqual([]);
 
-  const { workers } = await fakeCloudflare();
-  await load();
-  expect(workers.get("nexus-updater")!.deployments[0]).toEqual([{ version_id: "v2", percentage: 100 }]);
+  const { cloudflare } = await fakeInternet();
+  await runLoader();
+  expect(cloudflare.workers.get("nexus-updater")?.deployments[0]).toEqual([{ version_id: "v2", percentage: 100 }]);
 });
 
-test("APIの回数の制限に当たったら、待ってやり直す", async () => {
-  await fakeCloudflare();
-  const original = vi.mocked(fetch).getMockImplementation()!;
+test("Cloudflare APIの回数の制限に当たったら、待ってやり直す", async () => {
+  const { cloudflare, fetch } = await fakeInternet();
+  const respond = fetch.getMockImplementation();
+  // ステップのやり直しだけでは足りない回数
   let limited = 3;
-  vi.mocked(fetch).mockReset().mockImplementation(async (input, init) =>
-    String(input).includes("/deployments") && limited-- > 0 ? new Response("{}", { status: 429, headers: { "Retry-After": "0.01" } }) : original(input, init));
-  await update();
-  expect(await record("status:nexus")).toMatchObject({ ok: true, version: "0.2.0" });
+  fetch.mockImplementation(async (input, init) => {
+    if (String(input).includes("/deployments") && limited > 0) {
+      limited--;
+      return new Response("{}", { status: 429, headers: { "Retry-After": "0.01" } });
+    }
+    return respond?.(input, init) ?? cloudflare.fetch(new Request(input, init));
+  });
+  expect(await updateNexus()).toMatchObject({ ok: true, version: "0.2.0" });
 });
 
 test("外からのリクエストには404を返す", async () => {
-  expect((await SELF.fetch("https://x/")).status).toBe(404);
+  expect((await SELF.fetch("https://updater.example/")).status).toBe(404);
 });

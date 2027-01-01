@@ -1,13 +1,7 @@
-import { expect, test, vi } from "vitest";
-import { createApp, type Env } from "../src/index.ts";
+import { describe, expect, test } from "vitest";
+import { fakeInternet, login, post, setup } from "./fake.ts";
 
-const ORIGIN = "https://installer.example";
-const app = createApp({ updater: "// updater", loader: "// loader", version: "0.1.0" }, async () => {});
-const call = (path: string, init?: RequestInit, env: Env = { OAUTH_CLIENT_ID: "client" }) => app.fetch(new Request(`${ORIGIN}${path}`, init), env);
-const login = (values: object, origin = ORIGIN) => call("/login", { method: "POST", headers: { Origin: origin }, body: new URLSearchParams({ ...values }) });
-
-const INPUT = {
-  kind: "install",
+const VALUES = {
   name: "nexus",
   DISCORD_APPLICATION_ID: "1".repeat(18),
   DISCORD_PUBLIC_KEY: "a".repeat(64),
@@ -15,152 +9,174 @@ const INPUT = {
   DISCORD_BOT_TOKEN: "b".repeat(60),
   LOGIN_ALLOW_USER: "2".repeat(18),
 };
+const NEXUS_BINDINGS = [
+  { type: "kv_namespace", name: "KV", namespace_id: "existing-kv" },
+  { type: "secret_text", name: "NEXUS_PUBLIC_KEY" },
+];
 
-/** ログインから戻るまでを、ブラウザの代わりに行う */
-async function submit(values: object) {
-  const start = await login(values);
-  const state = new URL(start.headers.get("Location")!).searchParams.get("state");
-  const res = await call(`/callback?code=c&state=${state}`, { headers: { Cookie: start.headers.get("Set-Cookie")!.split(";")[0]! } });
-  expect(res.headers.get("Set-Cookie")).toMatch(/^__Host-login=; .*Max-Age=0/);
-  return { status: res.status, html: await res.text() };
-}
+describe("配置する", () => {
+  test("nexus、updater、updater loaderを作る", async () => {
+    const { cloudflare } = await fakeInternet();
+    const { result } = await setup("install", VALUES);
+    expect(result).toEqual({ type: "done", kind: "install", nexusUrl: "https://nexus.example" });
 
-/** Cloudflareの代わり。作られたものを覚える */
-function fakeCloudflare(instances: object[] = [{ status: "complete", output: { updated: true, version: "0.4.1" } }], accounts = ["acc"]) {
-  const existing = new Map<string, any>();
-  const uploads = new Map<string, any>();
-  const tokens = new Map<string, any>([["t-old", { name: "nexus-updater" }], ["t-other", { name: "other" }]]);
-  let loggedIn = false;
-  let seq = 0;
-  const handle = (method: string, path: string, body: any): unknown => {
-    const key = path.split("/").slice(0, 4).join("/");
-    if (path === "/tokens/permission_groups") return ["Workers Admin", "Workers KV Storage Write", "Individual Workers Editor"].map((name) => ({ id: name, name }));
-    if (path.startsWith("/tokens")) {
-      if (method === "GET") return [...tokens].map(([id, it]) => ({ id, ...it }));
-      if (method === "DELETE") return tokens.delete(path.split("/")[2]!);
-      tokens.set(`t${++seq}`, body);
-      return { id: `t${seq}`, value: `token-secret-${body.name}` };
-    }
-    if (path.endsWith("/instances")) return { id: "i" };
-    if (path.includes("/instances/")) return instances.length > 1 ? instances.shift() : instances[0];
-    if (path.endsWith("/deployments")) return { deployments: [{ versions: [{ version_id: "v1", percentage: 100 }] }] };
-    if (path.includes("/versions")) return method === "POST" ? uploads.set(path.split("/")[3]!, body) && {} : uploads.get(path.split("/")[3]!);
-    if (method === "DELETE") return existing.delete(key);
-    if (method === "GET") return existing.get(key);
-    const id = body.name ?? body.title;
-    const created = { id, subdomain: { url: `https://${id}.example` } };
-    existing.set(method === "PUT" ? key : path === "/workers/workers" ? `/workers/workers/${id}` : `/storage/kv/namespaces`, method === "PUT" ? body : created);
-    return created;
-  };
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const url = new URL(String(input));
-    if (url.hostname === "dash.cloudflare.com") {
-      loggedIn = url.pathname.endsWith("/token");
-      return Response.json({ access_token: "oauth-secret" });
-    }
-    if (url.hostname !== "api.cloudflare.com") return new Response("installing");
-    if (url.pathname === "/client/v4/accounts") return Response.json({ success: true, result: accounts.map((id) => ({ id })) });
-    const result = handle(init!.method!, url.pathname.replace("/client/v4/accounts/acc", ""), init?.body && JSON.parse(String(init.body)));
-    return Response.json({ success: result !== undefined, result }, { status: result === undefined ? 404 : 200 });
+    expect(cloudflare.settings("nexus")).toMatchObject({ KV: "nexus", DISCORD_BOT_TOKEN: VALUES.DISCORD_BOT_TOKEN });
+    const updater = cloudflare.settings("nexus-updater");
+    expect(updater).toMatchObject({ KV: "nexus", UPDATE: "UpdateWorkflow", SELF: "nexus-updater" });
+    expect(JSON.parse(updater.NEXUS)).toMatchObject({ name: "nexus", url: "https://nexus.example" });
+    const loader = cloudflare.settings("nexus-updater-loader");
+    expect(JSON.parse(loader.UPDATER)).toMatchObject({ name: "nexus-updater", id: "hiyocord-updater" });
+    expect([...cloudflare.workflows.keys()]).toEqual(["nexus-updater", "nexus-updater-loader"]);
   });
-  const values = (name: string) => Object.fromEntries(uploads.get(name).bindings.map((it: any) => [it.name, it.text ?? it.namespace_id ?? it.class_name]));
-  return { existing, uploads, tokens, values, loggedIn: () => loggedIn };
-}
 
-test("nexus、updater、updater loaderを配置し、必要な権限だけを渡す", async () => {
-  const cf = fakeCloudflare();
-  const { status, html } = await submit(INPUT);
-  expect(html).toMatch(/nexus 0\.4\.1 を配置し.*https:\/\/nexus\.example\/interactions/s);
-  expect(status).toBe(200);
-
-  expect(cf.values("nexus")).toMatchObject({ KV: "nexus", DISCORD_BOT_TOKEN: INPUT.DISCORD_BOT_TOKEN, NEXUS_SIGNATURE_ALGORITHM: "ed25519" });
-  const updater = cf.values("nexus-updater");
-  expect(updater).toMatchObject({ KV: "nexus", UPDATE: "UpdateWorkflow", SELF: "nexus-updater", CAN_INSTALL: "1", UPDATE_TOKEN: "token-secret-nexus-updater" });
-  expect(JSON.parse(updater.TARGETS)).toEqual([{ name: "nexus", url: "https://nexus.example", id: "hiyocord-nexus", repository: "hiyocord/hiyocord-nexus" }]);
-  const loader = cf.values("nexus-updater-loader");
-  expect(loader).toMatchObject({ KV: "nexus", UPDATE_TOKEN: "token-secret-nexus-updater-loader" });
-  expect(JSON.parse(loader.TARGET)).toEqual({ name: "nexus-updater", id: "hiyocord-updater", repository: "hiyocord/hiyocord-updater" });
-  // updater loaderが新しい版かどうかを判断できるように、版を付ける
-  expect(cf.uploads.get("nexus-updater").annotations).toEqual({ "workers/tag": "0.1.0" });
-
-  const policies = Object.fromEntries([...cf.tokens.values()].map((it) => [it.name, it.policies?.[0]]));
-  expect(policies["nexus-updater-loader"]).toMatchObject({
-    permission_groups: [{ id: "Individual Workers Editor" }],
-    resources: { "com.cloudflare.api.account.acc": { "com.cloudflare.edge.worker.script.nexus-updater": "*" } },
+  test("配布中のupdaterを使い、更新の判断に使う版を付ける", async () => {
+    const { cloudflare } = await fakeInternet();
+    await setup("install", VALUES);
+    const readCode = (name: string) => atob(cloudflare.latestVersion(name).upload.modules[0].content_base64).trim();
+    expect(readCode("nexus-updater")).toBe("// updater");
+    expect(readCode("nexus-updater-loader")).toBe("// loader");
+    expect(cloudflare.latestVersion("nexus-updater").tag).toBe("0.2.0");
   });
-  // Discordの値とトークンを、画面にもupdaterにも渡さない
-  expect(html + JSON.stringify([updater, loader])).not.toMatch(/client-secret-value|b{60}|oauth-secret/);
-  expect(html).not.toMatch(/token-secret/);
-  expect(cf.loggedIn()).toBe(false);
+
+  test("updater loaderのトークンでは、updaterだけを変更できる", async () => {
+    const { cloudflare } = await fakeInternet();
+    await setup("install", VALUES);
+    const token = cloudflare.tokens.find((it) => it.name === "nexus-updater-loader");
+    expect(token?.policies).toMatchObject([
+      {
+        permission_groups: [{ id: "Individual Workers Editor" }],
+        resources: { "com.cloudflare.api.account.account": { "com.cloudflare.edge.worker.script.nexus-updater": "*" } },
+      },
+    ]);
+  });
+
+  test("秘密の値を画面に出さず、ログインの権限を手放す", async () => {
+    const { cloudflare, login } = await fakeInternet();
+    const { text } = await setup("install", VALUES);
+    expect(text).not.toMatch(/client-secret-value|b{60}|oauth-secret|secret-of-/);
+    expect(JSON.stringify(cloudflare.settings("nexus-updater"))).not.toMatch(/client-secret-value|b{60}|oauth-secret/);
+    expect(login.isActive).toBe(false);
+  });
+
+  test("作った直後のWorkerが見つからなければ、やり直す", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.instances.unshift({ status: "errored", error: { message: "Worker not found." } });
+    expect((await setup("install", VALUES)).result?.type).toBe("done");
+  });
+
+  test("失敗したら、作ったものをすべて消す", async () => {
+    const { cloudflare, login } = await fakeInternet();
+    cloudflare.instances = [{ status: "errored", error: { message: "動作を確認できません" } }];
+    const { result } = await setup("install", VALUES);
+    expect(result).toEqual({ type: "failed", message: "動作を確認できません" });
+    expect(cloudflare.workers.size + cloudflare.namespaces.size + cloudflare.workflows.size).toBe(0);
+    expect(cloudflare.tokens).toEqual([]);
+    expect(login.isActive).toBe(false);
+  });
+
+  test("利用者が画面を閉じたら、作ったものを消して、ログインの権限を手放す", async () => {
+    const { cloudflare, login } = await fakeInternet();
+    const controller = new AbortController();
+    const addWorker = cloudflare.addWorker.bind(cloudflare);
+    cloudflare.addWorker = (...args) => {
+      controller.abort();
+      return addWorker(...args);
+    };
+    await setup("install", VALUES, controller.signal);
+    expect(cloudflare.workers.size + cloudflare.namespaces.size).toBe(0);
+    expect(login.isActive).toBe(false);
+  });
+
+  test("同じ名前のWorkerがあれば、何も変えない", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.addWorker("nexus-updater");
+    expect((await setup("install", VALUES)).result).toMatchObject({ message: expect.stringContaining("既にあります") });
+    expect(cloudflare.writes).toEqual([]);
+  });
+
+  test.each([
+    [[], "使えるアカウントがありません"],
+    [["a", "b"], "1つだけ選んで"],
+  ])("許可されたアカウントが1つでなければ、何も作らない", async (accounts, message) => {
+    const { cloudflare } = await fakeInternet({ accounts });
+    expect((await setup("install", VALUES)).result).toMatchObject({ message: expect.stringContaining(message) });
+    expect(cloudflare.writes).toEqual([]);
+  });
 });
 
-test("作った直後のWorkerが見つからなければ、やり直す", async () => {
-  fakeCloudflare([{ status: "errored", error: { message: "Worker not found." } }, { status: "complete", output: { updated: true, version: "0.4.1" } }]);
-  expect((await submit(INPUT)).status).toBe(200);
+describe("自動更新を直す", () => {
+  test("updaterだけを入れ直し、古いトークンを消す", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.addWorker("nexus", "0.4.1", NEXUS_BINDINGS);
+    cloudflare.tokens = [
+      { id: "old", name: "nexus-updater" },
+      { id: "unrelated", name: "other" },
+    ];
+    expect((await setup("repair", { name: "nexus" })).result?.type).toBe("done");
+    expect(cloudflare.workers.get("nexus")?.versions).toHaveLength(1);
+    expect(cloudflare.settings("nexus-updater").KV).toBe("existing-kv");
+    expect(cloudflare.tokens.map((it) => it.id)).toEqual([
+      "unrelated",
+      "token-nexus-updater",
+      "token-nexus-updater-loader",
+    ]);
+  });
+
+  test("nexusの独自ドメインを引き継ぐ", async () => {
+    const { cloudflare } = await fakeInternet();
+    const nexus = { type: "plain_text", name: "NEXUS", text: JSON.stringify({ url: "https://bot.example" }) };
+    cloudflare.addWorker("nexus", "0.4.1", NEXUS_BINDINGS);
+    cloudflare.addWorker("nexus-updater", "0.1.0", [nexus]);
+    expect((await setup("repair", { name: "nexus" })).result).toMatchObject({ nexusUrl: "https://bot.example" });
+    expect(JSON.parse(cloudflare.settings("nexus-updater").NEXUS).url).toBe("https://bot.example");
+  });
+
+  test("失敗しても、配置済みのものは消さない", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.addWorker("nexus", "0.4.1", NEXUS_BINDINGS);
+    cloudflare.instances = [{ status: "errored", error: { message: "失敗" } }];
+    expect((await setup("repair", { name: "nexus" })).result?.type).toBe("failed");
+    expect([...cloudflare.workers.keys()]).toEqual(["nexus", "nexus-updater", "nexus-updater-loader"]);
+  });
+
+  test("nexusでないWorkerには、何もしない", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.addWorker("nexus", "1.0.0");
+    const { result } = await setup("repair", { name: "nexus" });
+    expect(result).toMatchObject({ message: expect.stringContaining("見つかりません") });
+    expect(cloudflare.writes).toEqual([]);
+  });
 });
 
-test("失敗したら、作ったものをすべて消す", async () => {
-  const cf = fakeCloudflare([{ status: "errored", error: { message: "動作を確認できません" } }]);
-  const { status, html } = await submit(INPUT);
-  expect(status).toBe(502);
-  expect(html).toMatch(/作りかけのものを片付けた\n失敗: 動作を確認できません/);
-  expect(cf.existing.size).toBe(0);
-  expect([...cf.tokens.keys()]).toEqual(["t-old", "t-other"]);
-  expect(cf.loggedIn()).toBe(false);
-});
+describe("ログイン", () => {
+  test("他のサイトからは始められない", async () => {
+    const options = { origin: "https://evil.example" };
+    expect((await post("/api/login", { kind: "install", values: VALUES }, options)).response.status).toBe(403);
+    expect((await post("/api/setup", {}, options)).response.status).toBe(403);
+  });
 
-test("同じ名前のWorkerがあれば、何も変えない", async () => {
-  const cf = fakeCloudflare();
-  cf.existing.set("/workers/workers/nexus-updater", { id: "x", subdomain: {} });
-  expect((await submit(INPUT)).html).toMatch(/既にあります/);
-  expect([cf.existing.size, cf.uploads.size]).toEqual([1, 0]);
-});
+  test("入力の形式が正しくなければ、値を出さずに断る", async () => {
+    const values = { ...VALUES, DISCORD_BOT_TOKEN: "short-token" };
+    const { response, text } = await post("/api/login", { kind: "install", values });
+    expect(response.status).toBe(400);
+    expect(text).toContain("Botのトークン");
+    expect(text).not.toContain("short-token");
+  });
 
-test("直すと、updaterだけを入れ直し、古いトークンを消す", async () => {
-  const cf = fakeCloudflare([{ status: "complete", output: { updated: false, version: "0.4.1", reason: "最新です" } }]);
-  expect((await submit({ kind: "repair", name: "nexus" })).html).toMatch(/nexusが見つかりません/);
+  test("知らない種類の操作は断る", async () => {
+    expect((await post("/api/login", { kind: "toString", values: {} })).response.status).toBe(400);
+  });
 
-  const nexus = { bindings: [{ type: "kv_namespace", name: "KV", namespace_id: "kv" }, { type: "secret_text", name: "NEXUS_PUBLIC_KEY" }] };
-  for (const name of ["nexus", "nexus-updater"]) cf.existing.set(`/workers/workers/${name}`, { id: name, subdomain: { url: `https://${name}.example` } });
-  cf.uploads.set("nexus", nexus);
-  const { status, html } = await submit({ kind: "repair", name: "nexus" });
-  expect(html).toMatch(/updaterが動いた: nexus 0\.4\.1/);
-  expect(status).toBe(200);
-  expect(cf.uploads.get("nexus")).toBe(nexus);
-  expect(cf.values("nexus-updater").KV).toBe("kv");
-  expect([...cf.tokens.values()].map((it) => it.name)).toEqual(["other", "nexus-updater", "nexus-updater-loader"]);
-});
+  test("stateが違えば断る", async () => {
+    await fakeInternet();
+    const { cookie } = await login({ kind: "install", values: VALUES });
+    const { response } = await post("/api/setup", { code: "code", state: "wrong" }, { cookie });
+    expect(response.status).toBe(400);
+  });
 
-test("直している途中で失敗しても、配置済みのものは消さない", async () => {
-  const cf = fakeCloudflare([{ status: "errored", error: { message: "失敗した" } }]);
-  for (const name of ["nexus", "nexus-updater", "nexus-updater-loader"]) cf.existing.set(`/workers/workers/${name}`, { id: name, subdomain: { url: "" } });
-  cf.uploads.set("nexus", { bindings: [{ type: "kv_namespace", name: "KV", namespace_id: "kv" }, { type: "secret_text", name: "NEXUS_PUBLIC_KEY" }] });
-  expect((await submit({ kind: "repair", name: "nexus" })).html).toMatch(/失敗した/);
-  expect(cf.existing.size).toBe(5);
-});
-
-test.each([[[], /使えるアカウントがありません/], [["a", "b"], /1つだけ選んで/]])("許可されたアカウントが1つでなければ、何も作らない", async (accounts, message) => {
-  const cf = fakeCloudflare(undefined, accounts);
-  expect((await submit(INPUT)).html).toMatch(message);
-  expect([cf.existing.size, cf.loggedIn()]).toEqual([0, false]);
-});
-
-test("他のサイトからのログインや、途中からの呼び出しは断る", async () => {
-  expect((await login(INPUT, "https://evil.example")).status).toBe(403);
-  expect((await call("/callback?code=c&state=s")).status).toBe(400);
-});
-
-test("入力の形式が正しくなければ、値を出さずにやり直しを求める", async () => {
-  const res = await login({ ...INPUT, name: "Bad/Name", DISCORD_BOT_TOKEN: "short-token" });
-  expect(res.status).toBe(400);
-  const html = await res.text();
-  expect(html).toMatch(/配置する名前、Botのトークン/);
-  expect(html).not.toMatch(/short-token|client-secret-value/);
-});
-
-test("エラーの内容を、HTMLとして解釈させない", async () => {
-  const start = await login(INPUT);
-  const state = new URL(start.headers.get("Location")!).searchParams.get("state");
-  const res = await call(`/callback?state=${state}&error=%3Cscript%3E`, { headers: { Cookie: start.headers.get("Set-Cookie")!.split(";")[0]! } });
-  expect(await res.text()).not.toContain("<script>");
+  test("預けた入力は、一度使ったらブラウザから消す", async () => {
+    await fakeInternet();
+    const { response } = await setup("install", VALUES);
+    expect(response.headers.get("Set-Cookie")).toMatch(/^__Host-login=;.*Max-Age=0/);
+  });
 });

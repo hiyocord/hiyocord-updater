@@ -1,12 +1,12 @@
 import { bindings, defineConfig, exports } from "cf/config";
 import { RUNTIME } from "hiyocord-shared/provision";
-import { loaderName, loaderSettings, readEnv } from "hiyocord-shared/settings";
+import { loaderName, loaderSettings, readDeployEnv } from "hiyocord-shared/settings";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig(({ mode }) => {
-  const { accountId, kv, nexus } = readEnv(mode);
+  const { accountId, kvId, nexus } = readDeployEnv(mode);
   const name = loaderName(nexus.name);
-  const { ACCOUNT_ID, TARGET } = loaderSettings(accountId, nexus.name);
+  const { ACCOUNT_ID, UPDATER } = loaderSettings(accountId, nexus.name);
   return {
     worker: {
       ...RUNTIME,
@@ -15,9 +15,9 @@ export default defineConfig(({ mode }) => {
       workersDev: false,
       exports: { LoaderWorkflow: exports.workflow({ name, schedules: "47 3 * * *" }) },
       env: {
-        KV: bindings.kv({ id: kv }),
+        KV: bindings.kv({ id: kvId }),
         ACCOUNT_ID: bindings.text(ACCOUNT_ID),
-        TARGET: bindings.text(TARGET),
+        UPDATER: bindings.text(UPDATER),
         UPDATE_TOKEN: bindings.secret(),
       },
     },
