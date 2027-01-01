@@ -11,6 +11,7 @@ import {
 } from "hiyocord-shared/cloudflare";
 import { downloadFiles, listMigrations, sha256 } from "hiyocord-shared/github";
 import { deleteIfExists } from "hiyocord-shared/provision";
+import { deleteResources } from "hiyocord-shared/resources";
 import type {
   PendingUpdate,
   PublicTarget,
@@ -22,7 +23,7 @@ import type {
 } from "hiyocord-shared/types";
 import { ASSETS_CONFIG_FILES, deploy, type Found, findUpdate, RETRY, uploadVersion } from "hiyocord-shared/update";
 import type { Versions } from "./log.ts";
-import { createResources, deleteResources, migrate, registerTriggers } from "./resources.ts";
+import { createResources, migrate, registerTriggers } from "./resources.ts";
 import { checkMissing, setUp } from "./setup.ts";
 
 const MAX_HEALTH_CHECKS = 5;

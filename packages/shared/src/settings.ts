@@ -10,6 +10,9 @@ export const loaderName = (nexusName: string) => `${nexusName}-updater-loader`;
 /** updaterとupdater loaderのWorkerに付けるタグ */
 export const updaterTag = (nexusName: string) => `hiyocord-updater:${nexusName}`;
 
+/** サービスのWorkerに付けるタグ */
+export const serviceTag = (nexusName: string) => `hiyocord-service:${nexusName}`;
+
 export function updaterSettings(accountId: string, nexus: { name: string; url: string }) {
   const target: PublicTarget = { ...NEXUS, name: nexus.name, url: nexus.url };
   return { ACCOUNT_ID: accountId, SELF: updaterName(nexus.name), NEXUS: JSON.stringify(target) };

@@ -35,6 +35,8 @@ export class FakeCloudflare {
   readonly namespaces = new Set<string>();
   readonly workflows = new Map<string, any>();
   readonly buckets = new Set<string>();
+  /** 中にファイルがあるR2と、空にする処理が完了するまでの確認回数 */
+  readonly files = new Map<string, number>();
   /** 名前ごとの、受信するWorkerの設定 */
   readonly queues = new Map<string, any[]>();
   /** IDごとの、実行したSQL */
@@ -140,7 +142,7 @@ export class FakeCloudflare {
       case "storage/kv":
         return this.handleKv(method, rest[1], body);
       case "r2/buckets":
-        return method === "POST" ? this.buckets.add(body.name) && {} : this.buckets.delete(rest[0] ?? "") && {};
+        return this.handleBucket(method, rest, body);
       case "d1/database":
         return this.handleD1(method, rest, body);
       case "workers/assets":
@@ -170,6 +172,23 @@ export class FakeCloudflare {
       this.domains.set(body.hostname, body.service);
     }
     return Array.from(this.domains, ([hostname, service]) => ({ id: `id-of-${hostname}`, hostname, service }));
+  }
+
+  private handleBucket(method: string, [name = "", action]: string[], body: any) {
+    if (action === "jobs") {
+      const checks = (this.files.get(name) ?? 0) - (method === "GET" ? 1 : 0);
+      if (checks > 0) {
+        this.files.set(name, checks);
+        return { id: "job", status: "RUNNING" };
+      }
+      this.files.delete(name);
+      return { id: "job", status: "COMPLETED" };
+    }
+    if (method === "POST") {
+      this.buckets.add(body.name);
+      return {};
+    }
+    return this.files.has(name) ? CONFLICT : this.buckets.delete(name) && {};
   }
 
   private handleD1(method: string, [id, action]: string[], body: any) {

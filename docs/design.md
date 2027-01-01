@@ -4,7 +4,7 @@
 
 |  | 責務 | Cloudflareのトークン |
 | --- | --- | --- |
-| [installer](../packages/installer/README.md) | nexus、updater、updater loaderをデプロイする | 利用者がログインしている間だけ使い、処理の完了後に失効させる |
+| [installer](../packages/installer/README.md) | nexus、updater、updater loaderをデプロイする。すべてを削除する機能もある | 利用者がログインしている間だけ使い、処理の完了後に失効させる |
 | nexus | 設定と依頼をKVに書き込み、結果を表示する | 持たない |
 | [updater](../packages/updater/src/index.ts) | nexusと各サービスを更新し、サービスを追加する | Worker、KV、D1、R2などを作成、変更できる |
 | [updater loader](../packages/loader/src/index.ts) | 最新のupdaterをデプロイする | updaterだけを変更できる |

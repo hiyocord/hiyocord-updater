@@ -15,6 +15,7 @@ import {
   textBindings,
   uploadWorker,
 } from "hiyocord-shared/provision";
+import { serviceTag } from "hiyocord-shared/settings";
 import type { Permission, PublicTarget, Release, ServiceTarget, Source, Step, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY, stepErrorOf } from "hiyocord-shared/update";
 import { checkReserved, findMissing, isEditable, RESERVED, toLabels } from "./inputs.ts";
@@ -44,8 +45,6 @@ const WAIT_FOR_KV: WorkflowStepConfig = {
   timeout: "1 minute",
 };
 
-const serviceTag = (nexus: PublicTarget) => `hiyocord-service:${nexus.name}`;
-
 const toTarget = (name: string, url: string, source: Source, publicKey: string): ServiceTarget => ({
   ...source,
   name,
@@ -56,7 +55,7 @@ const toTarget = (name: string, url: string, source: Source, publicKey: string):
 
 export async function readService(env: UpdaterEnv, nexus: PublicTarget, name: string) {
   const worker = await findWorker(env, name);
-  if (!worker?.tags.includes(serviceTag(nexus))) {
+  if (!worker?.tags.includes(serviceTag(nexus.name))) {
     throw new NonRetryableError(`${name}はサービスのWorkerではありません`);
   }
   const { bindings } = await getActiveVersion(env, name);
@@ -129,7 +128,7 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
   let installed: { version: string; name: string; url: string };
   try {
     const worker = await step.do("create", RETRY, () =>
-      createWorker(env, name, { isPublic: true, tags: [serviceTag(nexus)] }),
+      createWorker(env, name, { isPublic: true, tags: [serviceTag(nexus.name)] }),
     );
     workerId = worker.id;
     const publicKey = await step.do("prepare", RETRY, () =>

@@ -31,6 +31,8 @@ function Page({ path }: { path: string }) {
       return <SetupForm kind="install" />;
     case "/repair":
       return <SetupForm kind="repair" />;
+    case "/uninstall":
+      return <SetupForm kind="uninstall" />;
     case "/callback":
       return <Progress />;
     default:

@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { fakeInternet, login, post, setup } from "./fake.ts";
+import { fakeInternet, login, plan, post, setup, uninstall } from "./fake.ts";
 
 const VALUES = {
   name: "nexus",
@@ -252,6 +252,228 @@ describe("自動更新を復旧する", () => {
     cloudflare.addWorker("nexus", "1.0.0");
     const { result } = await setup("repair", { name: "nexus" });
     expect(result).toMatchObject({ message: expect.stringContaining("見つかりません") });
+    expect(cloudflare.writes).toEqual([]);
+  });
+});
+
+describe("アンインストールする", () => {
+  /** サービスを接続したnexusを用意する */
+  async function installed(services: Record<string, object[]> = {}) {
+    const internet = await fakeInternet();
+    const { cloudflare } = internet;
+    await setup("install", VALUES);
+    const bindings = Object.keys(services).map((service) => ({ type: "service", name: service, service }));
+    const nexus = cloudflare.latestVersion("nexus");
+    nexus.bindings.push({ type: "service", name: "UPDATER", service: "nexus-updater" }, ...bindings);
+    for (const [name, resources] of Object.entries(services)) {
+      cloudflare.addWorker(name, "1.0.0", resources as typeof nexus.bindings).tags = ["hiyocord-service:nexus"];
+    }
+    cloudflare.writes.length = 0;
+    internet.fetch.mockClear();
+    return internet;
+  }
+  const DATA = [
+    { type: "d1", name: "DB", database_id: "id-of-db" },
+    { type: "kv_namespace", name: "DATA", namespace_id: "data" },
+    { type: "r2_bucket", name: "FILES", bucket_name: "files" },
+    { type: "queue", name: "JOBS", queue_name: "jobs" },
+    { type: "workflow", name: "FLOW", workflow_name: "flow" },
+    { type: "secret_text", name: "API_KEY" },
+  ];
+  function addData(cloudflare: Awaited<ReturnType<typeof fakeInternet>>["cloudflare"]) {
+    cloudflare.databases.set("id-of-db", []);
+    cloudflare.namespaces.add("data");
+    cloudflare.buckets.add("files");
+    cloudflare.queues.set("jobs", [{ consumer_id: "1" }]);
+    cloudflare.workflows.set("flow", {});
+  }
+
+  test("作成したものをすべて削除し、無関係なものは残す", async () => {
+    const { cloudflare, login } = await installed({ "nexus-auth": [] });
+    cloudflare.addWorker("other", "1.0.0");
+    cloudflare.namespaces.add("other");
+    cloudflare.tokens.push({ id: "unrelated", name: "other" });
+    cloudflare.domains
+      .set("bot.example.com", "nexus")
+      .set("auth.example.com", "nexus-auth")
+      .set("example.com", "other");
+    const { result } = await uninstall();
+    expect(result).toEqual({ type: "done", kind: "uninstall", remaining: [], kept: [], failed: [] });
+    expect([...cloudflare.workers.keys()]).toEqual(["other"]);
+    expect([...cloudflare.namespaces]).toEqual(["other"]);
+    expect([...cloudflare.domains.keys()]).toEqual(["example.com"]);
+    expect(cloudflare.workflows.size).toBe(0);
+    expect(cloudflare.tokens.map((it) => it.id)).toEqual(["unrelated"]);
+    expect(login.isActive).toBe(false);
+  });
+
+  test("指定しなければ、サービスのデータを残して一覧を表示する", async () => {
+    const { cloudflare } = await installed({ "nexus-vote": DATA });
+    addData(cloudflare);
+    const { result } = await uninstall();
+    expect(result).toMatchObject({
+      kept: ["D1(id-of-db)", "KV(data)", "R2(files)", "Queue(jobs)"].map((it) => `nexus-voteの${it}`),
+      failed: [],
+    });
+    expect(cloudflare.databases.size + cloudflare.buckets.size + cloudflare.queues.size).toBe(3);
+    expect([...cloudflare.namespaces]).toEqual(["data"]);
+    expect(cloudflare.workflows.size).toBe(0);
+  });
+
+  test("指定すれば、サービスのデータも削除する", async () => {
+    const { cloudflare } = await installed({ "nexus-vote": DATA });
+    addData(cloudflare);
+    const { result } = await uninstall(true);
+    expect(result).toMatchObject({ kept: [], failed: [] });
+    expect(cloudflare.databases.size + cloudflare.buckets.size + cloudflare.queues.size).toBe(0);
+    expect(cloudflare.namespaces.size + cloudflare.workflows.size).toBe(0);
+  });
+
+  test.each([
+    [2, [], 0],
+    [100, ["nexus-voteのR2(files)"], 1],
+  ])("R2は空にしてから削除し、待ちきれなければ知らせる(確認%i回)", async (checks, failed, buckets) => {
+    const { cloudflare } = await installed({ "nexus-vote": DATA });
+    addData(cloudflare);
+    cloudflare.files.set("files", checks);
+    const { result } = await uninstall(true);
+    expect(result).toMatchObject({ failed });
+    expect(cloudflare.buckets.size).toBe(buckets);
+    expect(cloudflare.workers.size).toBe(0);
+  });
+
+  test("データを残す場合は、R2を空にしない", async () => {
+    const { cloudflare } = await installed({ "nexus-vote": DATA });
+    addData(cloudflare);
+    cloudflare.files.set("files", 1);
+    await uninstall();
+    expect(cloudflare.files.has("files")).toBe(true);
+    expect(cloudflare.writes.filter((it) => it.includes("/r2/"))).toEqual([]);
+  });
+
+  test("データを削除できなければ、残りを削除してから知らせる", async () => {
+    const { cloudflare } = await installed({ "nexus-vote": DATA });
+    addData(cloudflare);
+    cloudflare.failAlways("DELETE /r2/buckets/files");
+    const { result } = await uninstall(true);
+    expect(result).toMatchObject({ failed: ["nexus-voteのR2(files)"] });
+    expect(cloudflare.workers.size).toBe(0);
+  });
+
+  test("サービスが多ければ無料プランの上限に収まるように分け、繰り返すとすべて削除する", async () => {
+    const services = Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [`nexus-s${i}`, [{ type: "d1", name: "DB", database_id: `id-of-${i}` }]]),
+    );
+    const { cloudflare, fetch } = await installed(services);
+    let runs = 0;
+    for (let isDone = false; !isDone; runs++) {
+      expect(runs).toBeLessThan(6);
+      fetch.mockClear();
+      const { plan: confirmed, cookie } = await plan();
+      expect(fetch.mock.calls.length).toBeLessThanOrEqual(50);
+      fetch.mockClear();
+      const services = confirmed.services.map((it) => it.name);
+      const { text } = await post("/api/uninstall", { services, deletesData: true }, { cookie });
+      const result = JSON.parse(text.trim().split("\n").at(-1) ?? "");
+      expect(result).toMatchObject({ type: "done", failed: [] });
+      expect(fetch.mock.calls.length).toBeLessThanOrEqual(50);
+      isDone = result.remaining.length === 0;
+      expect(cloudflare.workers.has("nexus")).toBe(!isDone);
+    }
+    expect(runs).toBeGreaterThan(1);
+    expect(cloudflare.workers.size).toBe(0);
+  });
+
+  test("途中で失敗しても、もう一度実行すると続きから削除する", async () => {
+    const { cloudflare } = await installed({ "nexus-a": [], "nexus-b": [] });
+    cloudflare.failOnce("DELETE /workers/workers/nexus-b");
+    expect((await uninstall()).result?.type).toBe("failed");
+    expect([...cloudflare.workers.keys()]).toEqual(["nexus", "nexus-b"]);
+    expect((await uninstall()).result?.type).toBe("done");
+    expect(cloudflare.workers.size).toBe(0);
+  });
+
+  test("hiyocordのサービスでないWorkerは、nexusに接続していても削除しない", async () => {
+    const { cloudflare } = await installed({ custom: [] });
+    (cloudflare.workers.get("custom") as { tags: string[] }).tags = [];
+    expect((await uninstall(true)).result?.type).toBe("done");
+    expect([...cloudflare.workers.keys()]).toEqual(["custom"]);
+  });
+
+  test("nexusでないWorkerや、別の用途のupdaterがあれば、何も削除しない", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.addWorker("nexus", "1.0.0");
+    expect((await setup("uninstall", { name: "nexus" })).result).toMatchObject({
+      message: expect.stringContaining("見つかりません"),
+    });
+    cloudflare.addWorker("nexus", "0.4.1", NEXUS_BINDINGS);
+    cloudflare.addWorker("nexus-updater", "1.0.0");
+    expect((await setup("uninstall", { name: "nexus" })).result).toMatchObject({
+      message: expect.stringContaining("hiyocordのWorkerではありません"),
+    });
+    expect(cloudflare.writes).toEqual([]);
+  });
+
+  test("確認するまでは何も削除せず、削除するものの一覧を返す", async () => {
+    const { cloudflare, login } = await installed({
+      "nexus-vote": [...DATA, { type: "durable_object_namespace", name: "ROOM" }],
+      custom: [],
+    });
+    (cloudflare.workers.get("custom") as { tags: string[] }).tags = [];
+    cloudflare.domains.set("bot.example.com", "nexus").set("vote.example.com", "nexus-vote");
+    const { plan: result, text } = await plan();
+    expect(result).toEqual({
+      workers: ["nexus", "nexus-updater", "nexus-updater-loader"],
+      domains: ["bot.example.com"],
+      kvId: "nexus",
+      tokens: ["nexus-updater", "nexus-updater-loader"],
+      services: [
+        {
+          name: "nexus-vote",
+          domains: ["vote.example.com"],
+          workflows: ["Workflow(flow)"],
+          data: ["D1(id-of-db)", "KV(data)", "R2(files)", "Queue(jobs)"],
+          hasDurableObjects: true,
+        },
+      ],
+      rest: [],
+      excluded: ["custom"],
+    });
+    expect(cloudflare.writes).toEqual([]);
+    expect(login.isActive).toBe(true);
+    expect(text).not.toContain("oauth-secret");
+  });
+
+  test("確認せずにやめたら、何も削除せずに権限を失効させる", async () => {
+    const { cloudflare, login } = await installed();
+    const { cookie } = await plan();
+    const { response } = await post("/api/cancel", {}, { cookie });
+    expect(response.headers.get("Set-Cookie")).toMatch(/^__Host-session=;.*Max-Age=0/);
+    expect(login.isActive).toBe(false);
+    expect(cloudflare.writes).toEqual([]);
+  });
+
+  test("一覧を作れなければ、権限を失効させる", async () => {
+    const { login } = await fakeInternet();
+    expect((await setup("uninstall", { name: "nexus" })).result?.type).toBe("failed");
+    expect(login.isActive).toBe(false);
+  });
+
+  test("一覧を表示した後に追加されたサービスは、削除しない", async () => {
+    const { cloudflare } = await installed({ "nexus-a": [], "nexus-new": [] });
+    const { cookie } = await plan();
+    const { text } = await post("/api/uninstall", { services: ["nexus-a"] }, { cookie });
+    expect(text).toContain('"remaining":["nexus-new"]');
+    expect([...cloudflare.workers.keys()]).toEqual(["nexus", "nexus-new"]);
+  });
+
+  test("ログインしていないか、他のサイトからなら削除できない", async () => {
+    const { cloudflare } = await installed();
+    const { cookie } = await plan();
+    expect((await post("/api/uninstall", { services: [] })).response.status).toBe(400);
+    const options = { cookie, origin: "https://evil.example" };
+    expect((await post("/api/uninstall", { services: [] }, options)).response.status).toBe(403);
+    expect((await post("/api/cancel", {}, options)).response.status).toBe(403);
     expect(cloudflare.writes).toEqual([]);
   });
 });

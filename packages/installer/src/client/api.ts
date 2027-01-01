@@ -8,9 +8,21 @@ export async function startLogin(kind: SetupKind, values: Record<string, string>
   return url;
 }
 
+type OnEvent = (event: SetupEvent) => void;
+
 /** デプロイを開始し、進捗が届くたびにonEventを呼び出す */
-export async function runSetup(code: string, state: string, onEvent: (event: SetupEvent) => void) {
-  const response = await post("/api/setup", { code, state });
+export const runSetup = (code: string, state: string, onEvent: OnEvent) =>
+  receive("/api/setup", { code, state }, onEvent);
+
+/** @param services 利用者が内容を確認したサービス */
+export const runUninstall = (services: string[], deletesData: boolean, onEvent: OnEvent) =>
+  receive("/api/uninstall", { services, deletesData }, onEvent);
+
+/** 画面を閉じるときにも送信できるように、応答を待たない */
+export const cancelUninstall = () => void navigator.sendBeacon("/api/cancel");
+
+async function receive(path: string, body: object, onEvent: OnEvent) {
+  const response = await post(path, body);
   if (!response.body) {
     throw new Error("進捗を受信できませんでした");
   }

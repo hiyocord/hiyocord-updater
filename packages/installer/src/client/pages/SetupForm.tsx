@@ -5,6 +5,7 @@ import { startLogin } from "../api.ts";
 const TEXT = {
   install: { title: "新規セットアップ", submit: "Cloudflareにログインしてセットアップする" },
   repair: { title: "自動更新を復旧する", submit: "Cloudflareにログインして復旧する" },
+  uninstall: { title: "アンインストールする", submit: "Cloudflareにログインして一覧を確認する" },
 };
 
 export function SetupForm({ kind }: { kind: SetupKind }) {
@@ -38,6 +39,11 @@ export function SetupForm({ kind }: { kind: SetupKind }) {
           でアプリを作成し、値をコピーしてください。
         </p>
       )}
+      {kind === "uninstall" && (
+        <p>
+          nexusと、追加したすべてのサービスを削除します。ログインした後に、削除するものの一覧を確認できます。確認するまでは、何も削除しません。
+        </p>
+      )}
       <form onSubmit={submit} autoComplete="off">
         {FORMS[kind].map((field) => (
           <FieldInput key={field.name} field={field} />
@@ -47,7 +53,10 @@ export function SetupForm({ kind }: { kind: SetupKind }) {
             {error}
           </p>
         )}
-        <p className="message">次の画面では、デプロイ先のアカウントを1つだけ選んでください。</p>
+        <p className="message">
+          次の画面では、{kind === "uninstall" ? "nexusをデプロイした" : "デプロイ先の"}
+          アカウントを1つだけ選んでください。
+        </p>
         <button type="submit" className="button" disabled={isSubmitting}>
           {TEXT[kind].submit}
         </button>

@@ -1,7 +1,7 @@
 import { HOSTNAME_PATTERN } from "hiyocord-shared/hostname";
 
 /** 入力欄の定義。画面の入力欄とサーバーでの検証の両方に使う */
-export type SetupKind = "install" | "repair";
+export type SetupKind = "install" | "repair" | "uninstall";
 
 export interface Field {
   name: string;
@@ -68,6 +68,15 @@ export const FORMS: Record<SetupKind, Field[]> = {
     },
   ],
   repair: [
+    {
+      name: "name",
+      label: "nexusの名前",
+      help: "デプロイ済みのnexusのWorker名です。",
+      pattern: NAME_PATTERN,
+      defaultValue: "hiyocord-nexus",
+    },
+  ],
+  uninstall: [
     {
       name: "name",
       label: "nexusの名前",
