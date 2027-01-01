@@ -44,6 +44,12 @@ export interface QueueConsumer {
   settings?: Record<string, unknown>;
 }
 
+/** nexusのAPI proxyで使える操作 */
+export type Permission =
+  | { type: "DISCORD_BOT" }
+  // パスごとの、使えるHTTPメソッド
+  | { type: "DISCORD_API_SCOPE"; scopes: Record<string, string[]> };
+
 /** 成果物に付けるrelease.json */
 export interface Release {
   schema_version: 1;
@@ -66,7 +72,7 @@ export interface Release {
   };
   bundle: { sha256: string };
   /** nexusに登録するコマンドや権限 */
-  manifest?: Record<string, unknown>;
+  manifest?: { permissions?: Permission[] } & Record<string, unknown>;
   /** 利用者に入力してもらう値 */
   inputs?: { name: string; label?: string; required?: boolean }[];
 }
@@ -98,10 +104,19 @@ export interface UpdaterEnv extends WorkflowEnv {
 
 /** 省略すると定期実行とみなし、対象ごとの実行を開始する */
 export type UpdateParams =
-  { type: "nexus" } | { type: "service"; name: string } | { type: "install"; name: string; key: string };
+  | { type: "nexus" }
+  | { type: "service"; name: string /** 利用者が追加で同意した権限 */; consented?: Permission[] }
+  | { type: "install"; name: string; key: string };
+
+/** 利用者の同意を待っている更新 */
+export interface PendingUpdate {
+  version: string;
+  /** 増える権限 */
+  permissions: Permission[];
+}
 
 export type UpdateResult = (
-  | { updated: false; version?: string; reason: string }
+  | { updated: false; version?: string; reason: string; pending?: PendingUpdate }
   | { updated: true; version: string }
 ) & {
   /** 更新には成功したが、利用者に通知すべき問題 */

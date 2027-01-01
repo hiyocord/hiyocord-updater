@@ -1,7 +1,7 @@
 /** nexusとサービスを更新し、サービスを追加するWorkflow */
 import { WorkerEntrypoint, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { messageOf } from "hiyocord-shared/cloudflare";
-import type { PublicTarget, UpdateParams, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
+import type { Permission, PublicTarget, UpdateParams, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY, recorded, stepErrorOf } from "hiyocord-shared/update";
 import { lockNexus } from "./lock.ts";
 import { bindServices, findServices, resolveNexus } from "./nexus.ts";
@@ -10,6 +10,8 @@ import { installService, readService, updateService } from "./services.ts";
 import { update } from "./update.ts";
 
 export { NexusLock } from "./lock.ts";
+
+type ServiceParams = Extract<UpdateParams, { type: "service" }>;
 
 /** nexusがservice bindingで呼び出す */
 export class Requests extends WorkerEntrypoint<UpdaterEnv> {
@@ -21,6 +23,15 @@ export class Requests extends WorkerEntrypoint<UpdaterEnv> {
   async notify(key?: string) {
     const requests = key ? [parseKey(key)] : await findRequests(this.env);
     return startInstalls(this.env, requests);
+  }
+
+  /**
+   * 権限が増えるため保留しているサービスを更新する
+   * @param consented 利用者が画面で確認し、同意した権限
+   * @returns WorkflowインスタンスのID
+   */
+  async update(name: string, consented: Permission[]) {
+    return start(this.env, { type: "service", name, consented });
   }
 }
 
@@ -37,7 +48,7 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
       case "nexus":
         return recorded(this.env, step, nexus.name, "status", () => this.updateNexus(nexus, instanceId, step));
       case "service":
-        return recorded(this.env, step, payload.name, "status", () => this.updateService(nexus, payload.name, step));
+        return recorded(this.env, step, payload.name, "status", () => this.updateService(nexus, payload, step));
       case "install":
         return recorded(this.env, step, payload.name, "install", () =>
           this.install(nexus, payload.key, instanceId, step),
@@ -60,9 +71,9 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
     return result;
   }
 
-  private async updateService(nexus: PublicTarget, name: string, step: WorkflowStep) {
+  private async updateService(nexus: PublicTarget, { name, consented }: ServiceParams, step: WorkflowStep) {
     const service = await step.do("service", RETRY, () => readService(this.env, nexus, name));
-    return updateService(this.env, nexus, service, step);
+    return updateService(this.env, nexus, service, step, consented);
   }
 
   private async install(nexus: PublicTarget, key: string, id: string, step: WorkflowStep) {

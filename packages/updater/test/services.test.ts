@@ -1,4 +1,5 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import type { Permission } from "hiyocord-shared/types";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { createFakeGitHub } from "../../shared/test/fake-github.ts";
 import { clearKv, env, fakeInternet, installService, readResult, runUpdater, runWorkflow, updater } from "./fake.ts";
 
@@ -242,5 +243,72 @@ test("同じ依頼は、1回だけ処理する", async () => {
   await runWorkflow(env.UPDATE as Workflow, async () => {
     expect(await updater.notify()).toEqual({ svc: "svc_same" });
     expect(await updater.notify("updater:request:svc:same")).toEqual({ svc: null });
+  });
+});
+
+describe("権限が増える更新", () => {
+  const scope = (scopes: Record<string, string[]>): Permission => ({ type: "DISCORD_API_SCOPE", scopes });
+  const BOT: Permission = { type: "DISCORD_BOT" };
+  const BAN = scope({ "/guilds/:guild_id/bans/:user_id": ["PUT"] });
+
+  const prepare = async (granted: Permission[], requested: Permission[]) => {
+    const internet = await fakeInternet({ release: { manifest: { permissions: requested } } });
+    internet.cloudflare.addWorker(SERVICE, "0.1.0", [
+      { type: "kv_namespace", name: "KV", namespace_id: "existing" },
+      { type: "plain_text", name: "HIYOCORD_SOURCE", text: JSON.stringify(env.SOURCE) },
+      { type: "plain_text", name: "HIYOCORD_PUBLIC_KEY", text: "key" },
+    ]).tags = ["hiyocord-service:nexus"];
+    await env.KV.put(`manifest:${SERVICE}`, JSON.stringify({ permissions: granted }));
+    return internet;
+  };
+  const updateService = async () => {
+    await runUpdater({ type: "service", name: SERVICE });
+    return readResult(`status:${SERVICE}`);
+  };
+  const consent = async (permissions: Permission[]) => {
+    await runWorkflow(env.UPDATE as Workflow, async () => await updater.update(SERVICE, permissions));
+    return readResult(`status:${SERVICE}`);
+  };
+
+  test.each([
+    ["権限が加わる", [], [BAN], [BAN]],
+    ["全許可に変わる", [BAN], [BOT], [BOT]],
+    [
+      "メソッドが増える",
+      [scope({ "/a": ["GET"], "/b": ["GET"] })],
+      [scope({ "/a": ["GET", "POST"], "/b": ["GET"] })],
+      [scope({ "/a": ["POST"] })],
+    ],
+  ])("%sなら、更新せずに同意を待つ", async (_name, granted, requested, permissions) => {
+    const { cloudflare } = await prepare(granted, requested);
+    expect(await updateService()).toMatchObject({
+      ok: true,
+      updated: false,
+      version: "0.1.0",
+      pending: { version: "0.2.0", permissions },
+    });
+    expect(cloudflare.writes).toEqual([]);
+  });
+
+  test.each([
+    ["変わらない", [BAN], [BAN]],
+    ["減る", [BAN, scope({ "/a": ["GET"] })], [BAN]],
+    ["全許可から絞られる", [BOT], [BAN]],
+    ["書き方だけが変わる", [scope({ "/a": ["GET", "POST"] })], [scope({ "/a": ["POST"] }), scope({ "/a": ["GET"] })]],
+  ])("権限が%sなら、同意なしで更新する", async (_name, granted, requested) => {
+    await prepare(granted, requested);
+    expect(await updateService()).toMatchObject({ ok: true, updated: true, version: "0.2.0" });
+  });
+
+  test("同意したら、自動更新を停止中でも更新する", async () => {
+    await prepare([], [BAN]);
+    await env.KV.put("updater:settings", JSON.stringify({ paused: true }));
+    expect(await consent([BAN])).toMatchObject({ ok: true, updated: true, version: "0.2.0" });
+  });
+
+  test("同意した後にさらに権限が増えていたら、もう一度同意を待つ", async () => {
+    const { cloudflare } = await prepare([], [BAN, BOT]);
+    expect(await consent([BAN])).toMatchObject({ updated: false, pending: { permissions: [BOT] } });
+    expect(cloudflare.writes).toEqual([]);
   });
 });
