@@ -74,7 +74,7 @@ const register = (nexus: PublicTarget, service: ServiceTarget, release: Release,
 export const updateService = (env: UpdaterEnv, nexus: PublicTarget, service: ServiceTarget, step: Step) =>
   update(env, service, step, { afterPromote: (release) => register(nexus, service, release, step) });
 
-/** 仮のWorkerを作り、更新と同じ手順で本体を取り込む */
+/** 仮のWorkerを作り、更新と同じ手順で本体をデプロイする */
 export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: string, step: Step) {
   const { source, name, release } = await step.do("request", WAIT_FOR_KV, () => checkRequest(env, nexus, key));
   await step.do("available", RETRY, async () => {

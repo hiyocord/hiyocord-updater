@@ -1,4 +1,4 @@
-/** Workerを新しいバージョンに入れ替える。updaterとupdater loaderが使う */
+/** Workerを新しいバージョンに更新する。updaterとupdater loaderが使う */
 import type { WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { api, getActiveVersion, messageOf, scriptPath } from "./cloudflare.ts";
@@ -14,7 +14,7 @@ export const RETRY: WorkflowStepConfig = {
 
 const HOUR = 60 * 60 * 1000;
 
-/** 新しいバージョンがなければ、入れない理由(skipped)を返す */
+/** 新しいバージョンがなければ、更新しない理由(skipped)を返す */
 export type Found =
   { skipped: string; installed?: string } | { skipped?: undefined; release: Release; current: string };
 
@@ -35,7 +35,7 @@ function reasonToSkip(installed: string, next: string) {
     return "最新です";
   }
   if (parseVersion(installed).major !== parseVersion(next).major) {
-    return `${next}はメジャー更新なので、自動では入れません`;
+    return `${next}はメジャー更新なので、自動では更新しません`;
   }
   return undefined;
 }

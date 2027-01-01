@@ -142,7 +142,7 @@ describe("配置する", () => {
 });
 
 describe("自動更新を直す", () => {
-  test("updaterだけを入れ直し、古いトークンを消す", async () => {
+  test("updaterだけをデプロイし直し、古いトークンを消す", async () => {
     const { cloudflare } = await fakeInternet();
     cloudflare.addWorker("nexus", "0.4.1", NEXUS_BINDINGS);
     const grant = (...names: string[]) => [{ permission_groups: names.map((id) => ({ id })) }];
@@ -192,7 +192,7 @@ describe("自動更新を直す", () => {
     expect(cloudflare.writes).toEqual([]);
   });
 
-  test("コードを入れる前に失敗したWorkerも、タグで見分けて入れ直す", async () => {
+  test("コードをアップロードする前に失敗したWorkerも、タグで見分けてデプロイし直す", async () => {
     const { cloudflare } = await fakeInternet();
     cloudflare.addWorker("nexus", "0.4.1", NEXUS_BINDINGS);
     cloudflare.failOnce("POST /tokens");

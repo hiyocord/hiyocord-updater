@@ -4,8 +4,8 @@
 
 | 画面 | できること |
 | --- | --- |
-| 新しく配置する | KV、nexus、updater、updater loaderを作る。nexusの本体はupdaterが取り込む。失敗したら、作ったものを消し、消せなかったものを画面に表示する |
-| 自動更新を直す | デプロイ済みのnexusに、updater、updater loader、トークンを入れ直す。同じ名前でもhiyocordのものではないWorkerがあれば、何も変えずに中断する。nexusのKVと設定した値は引き継ぐが、新しいバージョンがあればnexusも更新し、updaterへのservice bindingがなければ足す |
+| 新しく配置する | KV、nexus、updater、updater loaderを作る。nexusの本体はupdaterがデプロイする。失敗したら、作ったものを消し、消せなかったものを画面に表示する |
+| 自動更新を直す | デプロイ済みのnexusに、updaterとupdater loaderをデプロイし直し、トークンを作り直す。同じ名前でもhiyocordのものではないWorkerがあれば、何も変えずに中断する。nexusのKVと設定した値は引き継ぐが、新しいバージョンがあればnexusも更新し、updaterへのservice bindingがなければ足す |
 
 ## 値の扱い
 

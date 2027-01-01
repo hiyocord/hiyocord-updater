@@ -17,7 +17,7 @@ interface WorkerResponse {
 
 export type Binding = { type: string; name: string } & Record<string, unknown>;
 
-/** 本体を取り込むまでの間、仮に置いておくコード */
+/** 本体をデプロイするまでの間、仮に置いておくコード */
 export const PLACEHOLDER = 'export default { fetch: () => new Response("installing", { status: 503 }) };';
 
 export const RUNTIME = {

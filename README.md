@@ -8,7 +8,7 @@ hiyocordを利用者のCloudflareにデプロイし、自動で更新します�
 | updater | nexusと各サービスを更新する。nexusから依頼を受けて、サービスを追加する |
 | updater loader | 最新のupdaterをデプロイする |
 
-- GitHub Releasesで配布中の、新しいバージョンだけを入れます。
+- GitHub Releasesで配布中の、新しいバージョンにだけ更新します。
 - 動作を確認してから切り替え、動かなければ前のバージョンに戻します(nexusとサービス)。
 - updaterとupdater loaderは、公開URLを持ちません。
 

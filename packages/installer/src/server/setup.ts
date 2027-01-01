@@ -112,7 +112,7 @@ export async function install(options: SetupOptions, secrets: Record<string, str
   }
 }
 
-/** デプロイ済みのnexusに、updaterとupdater loaderを入れ直す。失敗しても、もう一度実行すれば直せる */
+/** デプロイ済みのnexusに、updaterとupdater loaderをデプロイし直す。失敗しても、もう一度実行すれば直せる */
 export async function repair(options: SetupOptions): Promise<SetupResult> {
   const setup = new Setup(options);
   const nexus = await findNexus(options);
@@ -138,7 +138,7 @@ async function findNexus({ account, name }: SetupOptions): Promise<Nexus> {
 }
 
 /**
- * 入れ直すWorkerの、更新する対象の設定を読む。同じ名前の、関係のないWorkerなら失敗する
+ * デプロイし直すWorkerの、更新する対象の設定を読む。同じ名前の、関係のないWorkerなら失敗する
  * @param setting 更新する対象を書いた設定の名前
  * @returns Workerか設定がなければundefined
  */

@@ -1,6 +1,6 @@
 /**
  * ビルド済みのupdaterを、配布する成果物(bundle.tar.gzとrelease.json)にまとめる。
- * installerが使うので、updater loaderも入れる
+ * installerが使うので、updater loaderも含める
  *
  * Usage: node scripts/pack.ts <出力先>
  */
@@ -17,7 +17,7 @@ if (!outDir) {
 }
 
 const { name, version } = JSON.parse(readFileSync("package.json", "utf8"));
-// デプロイしたときの設定を引き継ぐ。ここに出る設定を増やすと、デプロイ済みの利用者には自動で入らなくなる
+// デプロイしたときの設定を引き継ぐ。ここに出る設定を増やすと、デプロイ済みの利用者には自動更新が届かなくなる
 const OUTPUT = ".cloudflare/output/v1/workers/default";
 const config: {
   compatibilityDate: string;

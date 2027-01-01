@@ -46,7 +46,7 @@ npx cf workflows instances create "$NEXUS_NAME-updater" --params '{"type":"nexus
 
 結果は、Cloudflareの画面の **Workflows** で確かめます。
 
-手動でデプロイしたnexusにはバージョンのタグがないので、**最初の実行で、配布中のバージョンに入れ替わります。** 成功すると、nexusに `UPDATER` というservice bindingが付き、管理画面からサービスを追加できるようになります。
+手動でデプロイしたnexusにはバージョンのタグがないので、**最初の実行で、配布中のバージョンに更新されます。** 成功すると、nexusに `UPDATER` というservice bindingが付き、管理画面からサービスを追加できるようになります。
 
 ## 3. updater loaderをデプロイする
 

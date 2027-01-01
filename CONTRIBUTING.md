@@ -38,7 +38,7 @@ installerは、`master` にマージするたびにデプロイされます。
 
 リポジトリのSettings > Releasesで、immutable releasesを有効にしておきます。
 
-updater loaderは、updaterと同じ条件(メジャー更新は入れない、`paused` と `delay_hours` に従う)で新しいバージョンを入れます。動作は確かめず、前のバージョンにも戻しません。壊れたバージョンを配ったときは、直したバージョンを出せば入れ替わります。
+updater loaderは、updaterと同じ条件(メジャー更新はしない、`paused` と `delay_hours` に従う)でupdaterを更新します。動作は確かめず、前のバージョンにも戻しません。壊れたバージョンを配ったときは、直したバージョンを出せば更新されます。
 
 ## まだないもの
 

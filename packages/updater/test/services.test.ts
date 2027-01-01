@@ -152,7 +152,7 @@ test("登録を取り消せなければ、そのことを知らせる", async ()
   expect((await installService())?.error).toMatch(/登録が残っていることがあります/);
 });
 
-test("追加の途中で新しい版が出ても、確かめた版を入れる", async () => {
+test("追加の途中で新しい版が出ても、確かめた版をデプロイする", async () => {
   const { cloudflare, fetch } = await fakeInternet();
   const newer = await createFakeGitHub(env.SOURCE, {
     bundle: env.BUNDLE,
