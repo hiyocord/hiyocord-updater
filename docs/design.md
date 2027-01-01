@@ -31,7 +31,7 @@ updaterのトークンは、アカウント内のすべてのWorker、KV、D1、
 | --- | --- |
 | `check` | `release.json` を取得し、現在のバージョンと比較する |
 | `permissions` | サービスの場合は、nexusに登録済みの権限と比較する。増える場合は、ここで更新を保留する |
-| `inputs` | サービスの場合は、必須の `inputs` がすべて設定済みか確認する。足りなければ、入力されるまで更新を保留する |
+| `inputs` | サービスの場合は、利用者の入力が必須の `inputs` がすべて設定済みか確認する。足りなければ、入力されるまで更新を保留する |
 | `assets` | 静的ファイルのうち、変更があったものだけをアップロードする |
 | `current`、`create-*` | 現在のバージョンにないリソースを作成する。更新に失敗したら、ここで作成したものだけを削除する |
 | `code` | Workerのコードをアップロードする。KVなどの設定とSecretは、現在のバージョンから引き継ぐ |
@@ -84,7 +84,7 @@ nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き込�
 
 ## 利用者が入力する値
 
-`release.json` の `inputs` に宣言した値は、サービスを追加するときと、追加した後にnexusの画面で設定できます。nexusは、値を表示せず、設定済みかどうかだけを表示します。
+`release.json` の `inputs` のうち利用者が変更できる値(`editable`)は、サービスを追加するときと、追加した後にnexusの画面で設定できます。設定方法の種類は、[サービスが作る値](#サービスが作る値)を参照してください。nexusは、値を表示せず、設定済みかどうかだけを表示します。
 
 ```json
 { "name": "API_KEY", "label": "APIキー", "help": "管理画面で発行します", "secret": true, "required": true }
@@ -109,7 +109,6 @@ nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き込�
 | `r2_bucket` | R2のバケット | 利用者が先に、CloudflareでR2を有効にする必要がある |
 | `workflow` | Workflow | `class_name` が必要。定期実行は `schedules` に書く |
 | `durable_object_namespace` | Durable Object | `class_name` と、`worker.exports` での宣言が必要。サービスの追加時にだけ作成できる |
-| `secret_text` | サービスが作る値 | [サービスが作る値](#サービスが作る値)を参照 |
 | `version_metadata`、`ai`、`browser`、`images` | なし | |
 
 Workerの定期実行は `worker.crons` に書きます。無料プランでは、アカウント全体で5個までです。
@@ -132,13 +131,25 @@ Workerの定期実行は `worker.crons` に書きます。無料プランでは�
 
 ## サービスが作る値
 
-鍵やトークンなど、サービスが自分で作る値をSecretとして保存できます。作り方はサービスが決めるので、値の種類は問いません。利用者に入力してもらう値には `inputs` を使います。
+鍵やトークンなど、利用者ごとに違う値は、できるだけサービスが自分で作り、利用者の入力は必要なものだけにします。値の作り方はサービスが決めるので、種類は問いません。値はSecretとして保存されます。
 
-`release.json` の `worker.bindings` に、値の名前を書きます。
+`release.json` の `inputs` に、値ごとの設定方法を書きます。
 
 ```json
-{ "type": "secret_text", "name": "JWT_KEY" }
+[
+  { "name": "JWT_KEY", "setup": true },
+  { "name": "API_KEY", "label": "APIキー" }
+]
 ```
+
+| 設定方法 | `setup` | `editable` | `required` |
+| --- | --- | --- | --- |
+| サービスだけが作る | `true` | `false`(既定値) | |
+| サービスが作る。利用者も変更できる | `true` | `true` | |
+| 利用者の入力が必須 | `false`(既定値) | `true`(既定値) | `true`(既定値) |
+| 利用者の入力は任意 | `false`(既定値) | `true`(既定値) | `false` |
+
+`setup` と `editable` の両方を `false` にすると、設定する方法がないため、デプロイを拒否します。
 
 `health_path` では、値が足りなければ、その名前を `missing` に入れて503を返します。
 

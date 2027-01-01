@@ -81,10 +81,7 @@ export async function createResources(
   onCreate: (binding: ResourceBinding) => void,
 ) {
   const existing = new Set(current.map((it) => it.name));
-  // secret_textの値は、デプロイした後にサービスが作る
-  const missing = bindings.filter(
-    (it) => !existing.has(it.name) && !BUILTIN_BINDINGS.has(it.type) && it.type !== "secret_text",
-  );
+  const missing = bindings.filter((it) => !existing.has(it.name) && !BUILTIN_BINDINGS.has(it.type));
   for (const binding of missing) {
     const { type, name } = binding;
     if (type === "durable_object_namespace") {

@@ -50,13 +50,19 @@ export type Permission =
   // パスごとの、使えるHTTPメソッド
   | { type: "DISCORD_API_SCOPE"; scopes: Record<string, string[]> };
 
-/** 利用者に入力してもらう値 */
+/** サービスが必要とする、利用者ごとに違う値 */
 export interface Input {
   name: string;
   label?: string;
   help?: string;
+  /** 入力中の値を画面に表示しない */
   secret?: boolean;
+  /** 省略するとtrue */
   required?: boolean;
+  /** サービスのSetupが作る。省略するとfalse */
+  setup?: boolean;
+  /** 利用者が設定または変更できる。省略すると、サービスが作る値だけ変更できない */
+  editable?: boolean;
 }
 
 /** 成果物に付けるrelease.json */
@@ -126,7 +132,11 @@ export type UpdateParams =
 
 /** nexusの画面に表示する、サービスの設定 */
 export interface ServiceSettings {
-  inputs: (Required<Input> & { configured: boolean })[];
+  inputs: (Required<Pick<Input, "name" | "label" | "help" | "secret">> & {
+    /** 利用者の入力が必要か */
+    required: boolean;
+    configured: boolean;
+  })[];
 }
 
 /** 利用者の同意か入力を待っている更新 */

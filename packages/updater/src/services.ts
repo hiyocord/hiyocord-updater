@@ -16,7 +16,7 @@ import {
 } from "hiyocord-shared/provision";
 import type { Permission, PublicTarget, Release, ServiceTarget, Source, Step, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY } from "hiyocord-shared/update";
-import { checkReserved, findMissing, RESERVED, toLabels } from "./inputs.ts";
+import { checkReserved, findMissing, isEditable, RESERVED, toLabels } from "./inputs.ts";
 import type { Versions } from "./log.ts";
 import {
   bindServices,
@@ -212,7 +212,10 @@ async function uploadPlaceholder(
 ) {
   const { values } = await readRequest(env, key);
   const keys = await createKeyPair();
-  const inputs = Object.fromEntries(Object.entries(values).filter(([input]) => !RESERVED.test(input)));
+  const fixed = new Set(release.inputs?.filter((it) => !isEditable(it)).map((it) => it.name));
+  const inputs = Object.fromEntries(
+    Object.entries(values).filter(([input]) => !RESERVED.test(input) && !fixed.has(input)),
+  );
   // Durable Objectのクラスは0%でデプロイできないため、仮のWorkerのときに作成しておく
   const durableObjects = release.worker.bindings
     .filter((it) => it.type === "durable_object_namespace")

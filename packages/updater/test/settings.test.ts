@@ -52,6 +52,28 @@ test("入力する値の一覧を、値を含めずに返す", async () => {
   });
 });
 
+test("サービスが作る値は、変更を許可されたものだけを設定できる", async () => {
+  const { cloudflare } = await prepare({
+    release: {
+      inputs: [
+        { name: "JWT_KEY", setup: true },
+        { name: "TOKEN", setup: true, editable: true },
+      ],
+    },
+  });
+  const { inputs } = await updater.getSettings(SERVICE);
+  expect(inputs).toEqual([expect.objectContaining({ name: "TOKEN", required: false, configured: false })]);
+  expect((await configure({ JWT_KEY: "x" }))?.error).toMatch(/設定できない値です: JWT_KEY/);
+  expect(await configure({ TOKEN: "x" })).toMatchObject({ ok: true });
+  expect(cloudflare.settings(SERVICE)).toMatchObject({ TOKEN: "x" });
+});
+
+test("サービスが作る値が増えても、更新を保留しない", async () => {
+  await prepare({ release: { inputs: [{ name: "JWT_KEY", setup: true }] } });
+  await runUpdater({ type: "service", name: SERVICE });
+  expect(await readStatus()).toMatchObject({ updated: true, version: "0.2.0" });
+});
+
 test("サービス以外のWorkerの設定は返さない", async () => {
   await prepare();
   await expect(async () => await updater.getSettings("nexus")).rejects.toThrow(/サービスのWorkerではありません/);

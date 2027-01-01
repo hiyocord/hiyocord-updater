@@ -8,12 +8,12 @@ const release: Partial<Release> = {
   worker: {
     main_module: "index.js",
     compatibility_date: "2026-08-20",
-    bindings: [
-      { type: "kv_namespace", name: "KV" },
-      { type: "secret_text", name: "JWT_KEY" },
-      { type: "secret_text", name: "WEBHOOK_TOKEN" },
-    ],
+    bindings: [{ type: "kv_namespace", name: "KV" }],
   },
+  inputs: [
+    { name: "JWT_KEY", setup: true },
+    { name: "WEBHOOK_TOKEN", setup: true, editable: true },
+  ],
 };
 
 const respond = (version_id: string, names: string[]) =>
@@ -74,6 +74,17 @@ test("サービスが作った値を、Secretに保存してから切り替え�
   // 入力された値も引き継がれる
   expect(cloudflare.settings(SERVICE)).toMatchObject({ API_KEY: "user-secret" });
   expect(cloudflare.workers.get(SERVICE)?.deployments[0]).toEqual([{ version_id: id, percentage: 100 }]);
+});
+
+test("変更を許可された値だけを、利用者の入力で置き換える", async () => {
+  const { cloudflare } = await fakeService({ setup: respond });
+  await installService({ values: { JWT_KEY: "user", WEBHOOK_TOKEN: "user" } });
+  expect(cloudflare.settings(SERVICE)).toMatchObject({ JWT_KEY: "secret-JWT_KEY", WEBHOOK_TOKEN: "user" });
+});
+
+test("サービスも利用者も設定できない値は拒否する", async () => {
+  await fakeService({ release: { inputs: [{ name: "KEY", editable: false }] } });
+  expect((await installService())?.error).toMatch(/inputs/);
 });
 
 test("一時的なWorkerは公開せず、終わったら削除する", async () => {

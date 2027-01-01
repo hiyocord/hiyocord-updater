@@ -12,7 +12,7 @@ import {
 import { downloadRelease } from "hiyocord-shared/github";
 import type { Input, Release, ServiceSettings, ServiceTarget, Step, UpdaterEnv } from "hiyocord-shared/types";
 import { deploy, RETRY } from "hiyocord-shared/update";
-import { checkReserved } from "./inputs.ts";
+import { checkReserved, isEditable, needsInput } from "./inputs.ts";
 import { getConfigurableVersion } from "./nexus.ts";
 import { waitUntilHealthy } from "./update.ts";
 
@@ -31,18 +31,18 @@ export function checkValuesKey(name: string, key: string) {
   }
 }
 
-/** 現在のバージョンと配布中のバージョンの、入力する値の一覧と、設定済みかどうか。値は返さない */
+/** 現在のバージョンと配布中のバージョンの、利用者が変更できる値の一覧と、設定済みかどうか。値は返さない */
 export async function readSettings(env: UpdaterEnv, service: ServiceTarget): Promise<ServiceSettings> {
   const current = await getActiveVersion(env, service.name);
   const { inputs } = await findReleases(service, current);
   return {
-    inputs: inputs.map(({ name, label = name, help = "", secret = false, required = true }) => ({
-      name,
-      label,
-      help,
-      secret,
-      required,
-      configured: current.bindings.some((it) => it.name === name),
+    inputs: inputs.map((input) => ({
+      name: input.name,
+      label: input.label ?? input.name,
+      help: input.help ?? "",
+      secret: input.secret ?? false,
+      required: needsInput(input),
+      configured: current.bindings.some((it) => it.name === input.name),
     })),
   };
 }
@@ -58,7 +58,7 @@ async function findReleases(service: ServiceTarget, current: WorkerVersion) {
   for (const input of [...(release.inputs ?? []), ...(latest.inputs ?? [])]) {
     inputs.set(input.name, input);
   }
-  return { release, inputs: [...inputs.values()] };
+  return { release, inputs: [...inputs.values()].filter(isEditable) };
 }
 
 /**

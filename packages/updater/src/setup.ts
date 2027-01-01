@@ -23,21 +23,19 @@ interface SetupParams {
 }
 
 /** health_pathが足りないと応答した値を、Setupで作れるか確認する */
-export function checkMissing({ worker, inputs = [] }: Release, current: WorkerVersion["bindings"], missing: string[]) {
+export function checkMissing({ inputs = [] }: Release, current: WorkerVersion["bindings"], missing: string[]) {
   // 設定済みの値を作り直すと、発行済みのトークンなどが使えなくなる
   const existing = missing.filter((name) => current.some((it) => it.name === name));
   if (existing.length > 0) {
     throw new NonRetryableError(`設定済みの値が足りないと応答しました: ${existing.join("、")}`);
   }
-  const needed = inputs.filter((it) => missing.includes(it.name));
-  if (needed.length > 0) {
-    throw new NonRetryableError(`入力が足りません: ${toLabels(needed)}`);
-  }
-  const unknown = missing.filter(
-    (name) => !worker.bindings.some((it) => it.type === "secret_text" && it.name === name),
-  );
+  const unknown = missing.filter((name) => !inputs.some((it) => it.name === name));
   if (unknown.length > 0) {
     throw new NonRetryableError(`release.jsonにない値が足りないと応答しました: ${unknown.join("、")}`);
+  }
+  const needed = inputs.filter((it) => missing.includes(it.name) && !it.setup);
+  if (needed.length > 0) {
+    throw new NonRetryableError(`入力が足りません: ${toLabels(needed)}`);
   }
 }
 
