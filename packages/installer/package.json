@@ -1,6 +1,6 @@
 {
   "name": "hiyocord-installer",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "利用者のCloudflareアカウントにhiyocordをデプロイするWebアプリ",
   "license": "MIT",
@@ -12,7 +12,7 @@
     "deploy": "cf deploy"
   },
   "dependencies": {
-    "hiyocord-shared": "0.1.1",
+    "hiyocord-shared": "0.1.2",
     "hono": "^5.0.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
