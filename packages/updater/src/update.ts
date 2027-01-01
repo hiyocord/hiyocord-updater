@@ -20,7 +20,7 @@ import type {
   UpdateResult,
   UpdaterEnv,
 } from "hiyocord-shared/types";
-import { deploy, type Found, findUpdate, RETRY, uploadVersion } from "hiyocord-shared/update";
+import { ASSETS_CONFIG_FILES, deploy, type Found, findUpdate, RETRY, uploadVersion } from "hiyocord-shared/update";
 import type { Versions } from "./log.ts";
 import { createResources, deleteResources, migrate, registerTriggers } from "./resources.ts";
 import { checkMissing, setUp } from "./setup.ts";
@@ -240,12 +240,10 @@ async function uploadAssets(env: UpdaterEnv, target: PublicTarget, release: Rele
 
   const manifest: Record<string, { hash: string; size: number }> = {};
   const uploads = new Map<string, File>();
+  const excluded = new Set<string>(ASSETS_CONFIG_FILES.map((name) => `assets/${name}`));
   for (const [path, content] of files) {
-    if (path.startsWith("assets/")) {
+    if (path.startsWith("assets/") && !excluded.has(path)) {
       const name = path.slice("assets".length);
-      if (name === "/_headers" || name === "/_redirects") {
-        throw new NonRetryableError(`${name}には対応していません`);
-      }
       const extension = /\.([^./]*)$/.exec(name)?.[1] ?? "";
       // 種類(Content-Type)もハッシュごとに保存されるので、拡張子も含めて計算する
       const hash = (await sha256(new Blob([content, extension]))).slice(0, 32);
