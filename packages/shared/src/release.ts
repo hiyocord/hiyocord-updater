@@ -38,7 +38,9 @@ const isInput = (value: unknown) =>
   isObject(value) &&
   isName(value.name) &&
   isOptional(value.label, isString) &&
-  isOptional(value.required, (it) => typeof it === "boolean");
+  ["required", "setup", "editable"].every((it) => isOptional(value[it], (flag) => typeof flag === "boolean")) &&
+  // サービスも利用者も設定できない値は、設定する方法がない
+  (value.setup === true || value.editable !== false);
 
 const WORKER_CHECKS: Record<string, (value: unknown) => boolean> = {
   main_module: isString,

@@ -91,7 +91,6 @@ nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き込�
 | `r2_bucket` | R2のバケット | 利用者が先に、CloudflareでR2を有効にする必要がある |
 | `workflow` | Workflow | `class_name` が必要。定期実行は `schedules` に書く |
 | `durable_object_namespace` | Durable Object | `class_name` と、`worker.exports` での宣言が必要。サービスの追加時にだけ作成できる |
-| `secret_text` | サービスが作る値 | [サービスが作る値](#サービスが作る値)を参照 |
 | `version_metadata`、`ai`、`browser`、`images` | なし | |
 
 Workerの定期実行は `worker.crons` に書きます。無料プランでは、アカウント全体で5個までです。
@@ -114,13 +113,25 @@ Workerの定期実行は `worker.crons` に書きます。無料プランでは�
 
 ## サービスが作る値
 
-鍵やトークンなど、サービスが自分で作る値をSecretとして保存できます。作り方はサービスが決めるので、値の種類は問いません。利用者に入力してもらう値には `inputs` を使います。
+鍵やトークンなど、利用者ごとに違う値は、できるだけサービスが自分で作り、利用者の入力は必要なものだけにします。値の作り方はサービスが決めるので、種類は問いません。値はSecretとして保存されます。
 
-`release.json` の `worker.bindings` に、値の名前を書きます。
+`release.json` の `inputs` に、値ごとの設定方法を書きます。
 
 ```json
-{ "type": "secret_text", "name": "JWT_KEY" }
+[
+  { "name": "JWT_KEY", "setup": true },
+  { "name": "API_KEY", "label": "APIキー" }
+]
 ```
+
+| 設定方法 | `setup` | `editable` | `required` |
+| --- | --- | --- | --- |
+| サービスだけが作る | `true` | `false`(既定値) | |
+| サービスが作る。利用者も変更できる | `true` | `true` | |
+| 利用者の入力が必須 | `false`(既定値) | `true`(既定値) | `true`(既定値) |
+| 利用者の入力は任意 | `false`(既定値) | `true`(既定値) | `false` |
+
+`setup` と `editable` の両方を `false` にすると、設定する方法がないため、デプロイを拒否します。
 
 `health_path` では、値が足りなければ、その名前を `missing` に入れて503を返します。
 

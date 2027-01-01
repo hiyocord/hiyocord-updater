@@ -50,6 +50,18 @@ export type Permission =
   // パスごとの、使えるHTTPメソッド
   | { type: "DISCORD_API_SCOPE"; scopes: Record<string, string[]> };
 
+/** サービスが必要とする、利用者ごとに違う値 */
+export interface Input {
+  name: string;
+  label?: string;
+  /** 省略するとtrue */
+  required?: boolean;
+  /** サービスのSetupが作る。省略するとfalse */
+  setup?: boolean;
+  /** 利用者が設定または変更できる。省略すると、サービスが作る値だけ変更できない */
+  editable?: boolean;
+}
+
 /** 成果物に付けるrelease.json */
 export interface Release {
   schema_version: 1;
@@ -73,8 +85,7 @@ export interface Release {
   bundle: { sha256: string };
   /** nexusに登録するコマンドや権限 */
   manifest?: { permissions?: Permission[] } & Record<string, unknown>;
-  /** 利用者に入力してもらう値 */
-  inputs?: { name: string; label?: string; required?: boolean }[];
+  inputs?: Input[];
 }
 
 /** Cloudflareを操作するための設定 */
