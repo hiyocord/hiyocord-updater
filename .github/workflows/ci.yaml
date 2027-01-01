@@ -86,10 +86,15 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: npm run build -w hiyocord-installer
+      - name: build
+        run: |
+          # 空のままデプロイすると、workers.devで公開され、ログインもできない
+          : "${OAUTH_CLIENT_ID:?is not set in Secrets}"
+          : "${INSTALLER_DOMAIN:?is not set in Secrets}"
+          npm run build -w hiyocord-installer
         env:
-          OAUTH_CLIENT_ID: ${{ vars.OAUTH_CLIENT_ID }}
-          INSTALLER_DOMAIN: ${{ vars.INSTALLER_DOMAIN }}
+          OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+          INSTALLER_DOMAIN: ${{ secrets.INSTALLER_DOMAIN }}
       - run: npm run deploy -w hiyocord-installer -- --prebuilt
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
