@@ -16,6 +16,22 @@ import {
 const SERVICE = "nexus-app";
 beforeEach(clearKv);
 
+test("依頼で指定されたバージョンを固定して導入する(最新にずらさない)", async () => {
+  await fakeInternet(); // 最新は0.2.0だが、依頼で0.1.0を指定する
+  const result = await installService({ version: "0.1.0" });
+  expect(result).toMatchObject({ ok: true, version: "0.1.0" });
+});
+
+test("バージョンを指定しなければ最新を導入する", async () => {
+  await fakeInternet();
+  expect(await installService()).toMatchObject({ ok: true, version: "0.2.0" });
+});
+
+test("依頼のバージョンが不正なら拒否する", async () => {
+  await fakeInternet();
+  expect((await installService({ version: "latest" }))?.error).toMatch(/バージョンが正しくありません/);
+});
+
 test("サービスのWorkerを作成し、nexusに接続する", async () => {
   const { cloudflare } = await fakeInternet();
   const result = await installService({ values: { API_KEY: "user-secret", HIYOCORD_PUBLIC_KEY: "fake" } });

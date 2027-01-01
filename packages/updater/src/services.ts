@@ -200,13 +200,14 @@ async function succeeds(step: Step, name: string, config: WorkflowStepConfig, ca
 
 /** ステップの結果はWorkflowsに保存されるので、利用者が入力した値は返さない */
 async function checkRequest(env: UpdaterEnv, nexus: PublicTarget, key: string) {
-  const { source, values, domain } = await readRequest(env, key);
+  const { source, values, domain, version } = await readRequest(env, key);
   const name = `${nexus.name}-${source.id}`;
   if (name.length > MAX_WORKER_NAME) {
     throw new NonRetryableError(`Workerの名前が長すぎます: ${name}`);
   }
 
-  const release = await downloadRelease(source);
+  // nexusが画面に表示したバージョンを固定して導入する(最新にずらさない)。省略時のみ最新
+  const release = await downloadRelease(source, version);
   checkReserved(release);
   const missing = findMissing(release, (input) => Boolean(values[input]));
   if (missing.length > 0) {
