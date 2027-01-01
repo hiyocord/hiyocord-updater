@@ -1,0 +1,261 @@
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#f6f7f8, #17181c);
+  --surface: light-dark(#ffffff, #212329);
+  --border: light-dark(#dcdfe4, #363941);
+  --text: light-dark(#2c2f33, #eceef1);
+  --muted: light-dark(#5f6670, #a5abb5);
+  --accent: #ffcf33;
+  --on-accent: #2c2200;
+  --link: light-dark(#3b5bdb, #91a7ff);
+  --error: light-dark(#b42318, #ff9b93);
+  --error-background: light-dark(#fef0ee, #3a1f1d);
+  font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  line-height: 1.7;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+a {
+  color: var(--link);
+}
+
+h1,
+h2 {
+  margin: 0 0 0.5rem;
+  line-height: 1.4;
+}
+
+h1 {
+  font-size: 1.5rem;
+}
+
+h2 {
+  font-size: 1.1rem;
+}
+
+p {
+  margin: 0 0 1rem;
+}
+
+:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+}
+
+.header,
+.main,
+.footer {
+  width: 100%;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.header a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: inherit;
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.main {
+  display: grid;
+  flex: 1;
+  gap: 1.25rem;
+  align-content: start;
+}
+
+.header img,
+.hero img {
+  border-radius: 25%;
+}
+
+.footer {
+  font-size: 0.875rem;
+}
+
+.hero {
+  padding: 0.5rem 0;
+  text-align: center;
+}
+
+.hero h1 {
+  margin-top: 1rem;
+  font-size: clamp(1.5rem, 5vw, 2.1rem);
+  text-wrap: balance;
+}
+
+.hero p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.card {
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.card ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1.25rem;
+}
+
+.choice {
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s;
+}
+
+.choice:hover {
+  border-color: var(--accent);
+}
+
+.choice p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.925rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field input {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+}
+
+.field input:user-invalid {
+  border-color: var(--error);
+}
+
+.field small {
+  color: var(--muted);
+}
+
+.button {
+  display: inline-block;
+  padding: 0.7rem 1.5rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  filter: brightness(1.06);
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.message {
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--background);
+  overflow-wrap: anywhere;
+}
+
+.message-error {
+  background: var(--error-background);
+  color: var(--error);
+}
+
+.progress {
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.progress li {
+  padding: 0.35rem 0 0.35rem 1.75rem;
+  position: relative;
+  overflow-wrap: anywhere;
+}
+
+.progress li::before {
+  content: "✓";
+  position: absolute;
+  left: 0.25rem;
+  font-weight: 700;
+}
+
+.progress .progress-running {
+  color: var(--muted);
+}
+
+.progress .progress-running::before {
+  content: "";
+  top: 0.8rem;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress .progress-running::before {
+    animation: none;
+  }
+}
+
+.settings dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.settings dd {
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}

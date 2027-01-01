@@ -1,0 +1,11 @@
+{
+  "name": "hiyocord-shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "updater、updater loader、installerの共通処理",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  }
+}
