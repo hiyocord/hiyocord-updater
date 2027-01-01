@@ -1,5 +1,11 @@
 # hiyocord-updater
 
+## 0.8.0
+
+### Minor Changes
+
+- [#20](https://github.com/hiyocord/hiyocord-updater/pull/20) [`5dceef2`](https://github.com/hiyocord/hiyocord-updater/commit/5dceef205cd5268402d600074251e9dd1af39762) Thanks [@kurages](https://github.com/kurages)! - サービスを追加するときと、追加した後に、独自ドメインを割り当てられるようにする
+
 ## 0.7.0
 
 ### Minor Changes
