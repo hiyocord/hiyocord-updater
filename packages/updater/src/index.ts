@@ -8,11 +8,13 @@ import { logged } from "./log.ts";
 import { bindServices, findServices, resolveNexus } from "./nexus.ts";
 import { findRequests, type InstallRequestKey, parseKey } from "./requests.ts";
 import { installService, readService, updateService } from "./services.ts";
+import { checkValuesKey, configureService, readSettings } from "./settings.ts";
 import { update } from "./update.ts";
 
 export { NexusLock } from "./lock.ts";
 export { SetupResults } from "./setup.ts";
 
+type ConfigureParams = Extract<UpdateParams, { type: "configure" }>;
 type ServiceParams = Extract<UpdateParams, { type: "service" }>;
 
 /** nexusがservice bindingで呼び出す */
@@ -41,6 +43,22 @@ export class Requests extends WorkerEntrypoint<UpdaterEnv> {
     }
     return start(this.env, { type: "service", name, consented }, id);
   }
+
+  /** サービスの、利用者が入力する値の一覧と、設定済みかどうか */
+  async getSettings(name: string) {
+    return readSettings(this.env, await readService(this.env, JSON.parse(this.env.NEXUS), name));
+  }
+
+  /**
+   * サービスに、利用者が入力した値を設定する
+   * @param key 値を書き込んだKVのキー。Workflowのパラメータは保存されるため、値は直接渡さない
+   * @param consented 値を設定した後に、保留中の更新を再開する場合は、利用者が同意した権限。なければ空にする
+   * @returns WorkflowインスタンスのID
+   */
+  async configure(name: string, key: string, consented?: Permission[]) {
+    checkValuesKey(name, key);
+    return start(this.env, { type: "configure", name, key, consented });
+  }
 }
 
 export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams> {
@@ -62,6 +80,10 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
       case "install":
         return recorded(this.env, step, payload.name, "install", () =>
           this.install(nexus, payload.key, instanceId, step),
+        );
+      case "configure":
+        return recorded(this.env, step, payload.name, "configure", () =>
+          this.configure(nexus, payload, instanceId, step),
         );
     }
   }
@@ -103,6 +125,26 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
       // 依頼には、利用者が入力したシークレットが含まれることがある
       await step.do("forget", RETRY, () => this.env.KV.delete(key));
     }
+  }
+
+  private async configure(
+    nexus: PublicTarget,
+    { name, key, consented }: ConfigureParams,
+    id: string,
+    step: WorkflowStep,
+  ) {
+    try {
+      await lock(this.env, step, name, id);
+      const service = await step.do("service", RETRY, () => readService(this.env, nexus, name));
+      await configureService(this.env, service, key, step);
+    } finally {
+      await step.do("forget", RETRY, () => this.env.KV.delete(key));
+    }
+    if (consented) {
+      // 外部通信の上限を超えないように、別のインスタンスで更新する。このインスタンスが終了するまで、更新は開始されない
+      await step.do("start-update", RETRY, () => start(this.env, { type: "service", name, consented }));
+    }
+    return {};
   }
 
   private async startAll(nexus: PublicTarget, step: WorkflowStep) {

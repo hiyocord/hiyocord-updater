@@ -169,7 +169,7 @@ test.each([
   ["release.jsonにない値", ["UNKNOWN"], /release.jsonにない値が足りないと応答しました: UNKNOWN/],
 ])("%sが足りなければ、Setupを呼び出さずに前のバージョンに戻す", async (_, missing, message) => {
   const { cloudflare } = await fakeService({
-    release: { ...release, inputs: [{ name: "NEW_KEY", label: "新しいAPIキー" }] },
+    release: { ...release, inputs: [{ name: "NEW_KEY", label: "新しいAPIキー", required: false }] },
     health: (version_id) => Response.json({ version_id, missing }, { status: 503 }),
   });
   addService(cloudflare, []);

@@ -11,6 +11,7 @@ const SHA256 = /^[0-9a-f]{64}$/;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isString = (value: unknown) => typeof value === "string";
+const isBoolean = (value: unknown) => typeof value === "boolean";
 const isName = (value: unknown) => typeof value === "string" && VARIABLE_NAME.test(value);
 const isOptional = (value: unknown, check: (value: unknown) => boolean) => value === undefined || check(value);
 const isArrayOf = (value: unknown, check: (item: unknown) => boolean) => Array.isArray(value) && value.every(check);
@@ -38,7 +39,8 @@ const isInput = (value: unknown) =>
   isObject(value) &&
   isName(value.name) &&
   isOptional(value.label, isString) &&
-  ["required", "setup", "editable"].every((it) => isOptional(value[it], (flag) => typeof flag === "boolean")) &&
+  isOptional(value.help, isString) &&
+  ["secret", "required", "setup", "editable"].every((it) => isOptional(value[it], isBoolean)) &&
   // サービスも利用者も設定できない値は、設定する方法がない
   (value.setup === true || value.editable !== false);
 

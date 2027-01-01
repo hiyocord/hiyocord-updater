@@ -40,9 +40,14 @@ export async function findServices(env: UpdaterEnv, nexus: PublicTarget) {
   );
 }
 
+export const NEXUS_MESSAGES = {
+  updating: "nexusを更新中です",
+  failed: "更新に失敗したバージョンがnexusに残っています。nexusの更新が成功するまで、サービスを追加できません",
+};
+
 /** updaterと、新しいサービスへのservice bindingを、nexusに追加する */
 export async function bindServices(env: UpdaterEnv, nexus: PublicTarget, services: string[] = []) {
-  const current = await getConfigurableVersion(env, nexus);
+  const current = await getConfigurableVersion(env, nexus.name, NEXUS_MESSAGES);
   const connected = new Set(current.bindings.map(({ name }) => name));
   const wanted = [
     ["UPDATER", { type: "service", service: env.SELF, entrypoint: "Requests" }] as const,
@@ -62,16 +67,18 @@ export async function bindServices(env: UpdaterEnv, nexus: PublicTarget, service
  * 現在のバージョンを、設定を変更できる状態か確認してから返す。
  * 設定の変更は最後にアップロードしたバージョンを基に行われる。それがデプロイ中のバージョンでなければ、変更によって別のバージョンに切り替わってしまう
  */
-export async function getConfigurableVersion(env: UpdaterEnv, nexus: PublicTarget): Promise<WorkerVersion> {
-  const [active, another] = await getDeployedVersions(env, nexus.name);
+export async function getConfigurableVersion(
+  env: UpdaterEnv,
+  name: string,
+  messages: { updating: string; failed: string },
+): Promise<WorkerVersion> {
+  const [active, another] = await getDeployedVersions(env, name);
   if (!active || another) {
-    throw new Error("nexusを更新中です");
+    throw new Error(messages.updating);
   }
-  const latest = await getVersion(env, nexus.name, "latest");
+  const latest = await getVersion(env, name, "latest");
   if (latest.id !== active.version_id) {
-    throw new NonRetryableError(
-      "更新に失敗したバージョンがnexusに残っています。nexusの更新が成功するまで、サービスを追加できません",
-    );
+    throw new NonRetryableError(messages.failed);
   }
   return latest;
 }

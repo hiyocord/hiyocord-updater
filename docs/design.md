@@ -31,6 +31,7 @@ updaterのトークンは、アカウント内のすべてのWorker、KV、D1、
 | --- | --- |
 | `check` | `release.json` を取得し、現在のバージョンと比較する |
 | `permissions` | サービスの場合は、nexusに登録済みの権限と比較する。増える場合は、ここで更新を保留する |
+| `inputs` | サービスの場合は、利用者の入力が必須の `inputs` がすべて設定済みか確認する。足りなければ、入力されるまで更新を保留する |
 | `assets` | 静的ファイルのうち、変更があったものだけをアップロードする |
 | `current`、`create-*` | 現在のバージョンにないリソースを作成する。更新に失敗したら、ここで作成したものだけを削除する |
 | `code` | Workerのコードをアップロードする。KVなどの設定とSecretは、現在のバージョンから引き継ぐ |
@@ -41,7 +42,7 @@ updaterのトークンは、アカウント内のすべてのWorker、KV、D1、
 | `promote` | 新しいバージョンに完全に切り替える(100%) |
 | `triggers` | Workflow、Queueの受信、定期実行を登録する |
 | `register` | サービスの場合は、新しいコマンドや権限をnexusに登録する |
-| `restore` | 途中で失敗した場合に、前のバージョンに戻す |
+| `restore`、`delete-versions` | 途中で失敗した場合に、前のバージョンに戻し、失敗したバージョンを削除する。残すと、次にアップロードするバージョンや設定の変更が、失敗したバージョンの設定を引き継ぐ |
 | `bind` | nexusの場合は、`UPDATER` のservice bindingがなければ追加する。失敗しても更新は成功として扱い、結果に警告を記録する |
 
 updater loaderは `check`、`code`、`promote` だけを行います。
@@ -54,10 +55,12 @@ nexusとupdaterは、共有するKVを介して連携します。nexusは、依�
 | --- | --- | --- |
 | `updater:request:<名前>:<一意な値>` | nexus | サービスの追加の依頼。処理が終わるとupdaterが削除する |
 | `updater:install:<名前>` | updater | サービスの追加の結果 |
+| `updater:values:<Worker名>:<一意な値>` | nexus | サービスに設定する値。処理が終わるとupdaterが削除する |
+| `updater:configure:<Worker名>` | updater | 設定の変更の結果 |
 | `updater:manifest:<Worker名>:<SHA-256>` | updater | nexusに登録するマニフェスト。nexusは、このキーの内容だけを登録する |
 | `updater:discard:<Worker名>` | updater | 追加に失敗したサービスの登録を取り消すための許可。nexusは、このキーがある場合だけ取り消しを受け付ける |
 | `updater:settings` | nexus | `paused`(自動更新を停止するか)、`delay_hours`(検出してから更新するまでの時間。定期実行は1日1回なので、20を指定すると約1日遅れる) |
-| `updater:status:<Worker名>` | updater、updater loader | 最新の更新結果。同意を待っている場合は、`pending` にバージョンと増える権限を記録する |
+| `updater:status:<Worker名>` | updater、updater loader | 最新の更新結果。同意や入力を待っている場合は、`pending` にバージョン、増える権限、足りない入力(`inputs`)を記録する |
 | `updater:log:<Worker名>:<開始日時>` | updater | サービスの更新の履歴。更新したときと失敗したときに、日時、更新前後のバージョン(`from`、`to`)、エラーを記録する。90日後に自動で削除される |
 | `manifest:<Worker名>` | nexus | 登録済みのマニフェスト。updaterは、同意済みの権限を調べるために読み取る |
 | `updater:seen:<Worker名>` | updater、updater loader | 検出したバージョンと日時 |
@@ -78,6 +81,21 @@ nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き込�
 6. nexusに `SERVICE_<Workerの名前>` というservice bindingを追加する。このbindingは、nexusを更新しても引き継がれる
 
 利用者は追加する前に内容を確認しているため、追加したサービスは承認なしで有効になります。ただし、更新によって権限が増える場合は、利用者がnexusの画面で同意するまで更新を保留し、現在のバージョンで動作し続けます。利用者がnexusの画面で無効にすると、更新しても無効のままです。追加に失敗した場合は、作成したリソースとnexusへの登録を削除し、失敗した理由を結果に記録します。
+
+## 利用者が入力する値
+
+`release.json` の `inputs` のうち利用者が変更できる値(`editable`)は、サービスを追加するときと、追加した後にnexusの画面で設定できます。設定方法の種類は、[サービスが作る値](#サービスが作る値)を参照してください。nexusは、値を表示せず、設定済みかどうかだけを表示します。
+
+```json
+{ "name": "API_KEY", "label": "APIキー", "help": "管理画面で発行します", "secret": true, "required": true }
+```
+
+- nexusは `UPDATER.getSettings(Worker名)` で一覧を取得する。現在のバージョンと配布中のバージョンの両方の `inputs` を返すので、更新する前に新しい値を設定できる
+- 変更するときは、nexusが値をKVに書き込み(1日で失効)、`UPDATER.configure(Worker名, キー, 同意した権限)` を呼ぶ
+- updaterは、**現在のバージョンに値だけを加えたバージョン**を0%でデプロイし、`health_path` を確認してから切り替える。動作しなければ元の値に戻す。コードは変わらない
+- 権限を渡した場合(空の配列を含む)は、設定した後に更新も行う。保留中の更新を再開するときに使う
+
+更新で必須の入力が増えた場合は、入力されるまで現在のバージョンで動作し続けます。**その間は不具合の修正も届かないので、できるだけ任意の入力(`required: false`)にしてください。** 任意の入力が足りないことを `health_path` の `missing` で返すと、更新は失敗します。
 
 ## 使えるリソース
 
