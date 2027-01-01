@@ -2,6 +2,7 @@ export function Home() {
   return (
     <>
       <section className="hero">
+        <img src="/logo.png" alt="" width="200" height="200" />
         <h1>hiyocordを、あなたのCloudflareで動かす</h1>
         <p>画面の案内に沿って進めるだけで、Botの配置から自動更新の設定まで終わります。</p>
       </section>

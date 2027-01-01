@@ -20,4 +20,4 @@ hiyocordを利用者のCloudflareに配置し、自動で更新します。
 
 ## ライセンス
 
-[MIT](LICENSE)
+[MIT](LICENSE)。ロゴは含みません。ビルドのときに取得するロゴは、[hiyocord/brand-assets](https://github.com/hiyocord/brand-assets)のライセンスに従います。

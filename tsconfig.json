@@ -18,5 +18,5 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["packages/*/src", "packages/*/test", "packages/*/scripts", "packages/*/*.config.ts"]
+  "include": ["packages/*/src", "packages/*/test", "packages/*/scripts", "packages/*/*.ts"]
 }

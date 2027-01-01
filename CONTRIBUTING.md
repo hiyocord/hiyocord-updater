@@ -28,10 +28,12 @@ npm test
 
 ## 配布する
 
-updaterとupdater loaderは、次の手順で配ります。installerは、配布中の最新の版を利用者に配置します。
+`master` にマージすると、GitHub Actionsが次の2つを行います。
 
-1. `packages/updater/package.json` の `version` を上げてマージする
-2. Actionsから `release` を実行する
+- `packages/updater/package.json` の `version` が新しければ、updaterとupdater loaderをGitHub Releasesで配る
+- installerを配置する
+
+**updaterやupdater loader(`packages/shared/` を含む)を変えたら、`version` を上げます。** 上げなければ、利用者には届きません。
 
 リポジトリのSettings > Releasesで、immutable releasesを有効にしておきます。
 

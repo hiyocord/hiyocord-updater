@@ -28,4 +28,4 @@
    | `INSTALLER_DOMAIN` | 独自ドメイン。省略すると `workers.dev` で公開する |
 3. ほかの人にも使ってもらう場合は、OAuthアプリをpublicにする。ロゴと、[client URLのドメインの所有確認](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/)が必要。**publicにすると元に戻せない。**
 
-GitHub Actionsでは、デフォルトブランチへのマージで配置します。上の環境変数はVariablesに、`CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` はSecretsに登録します。トークンには、`INSTALLER_DOMAIN` をWorkerにつなぐ権限も必要です。
+GitHub Actionsでは、`master` へのマージで配置します。上の環境変数はVariablesに、`CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` はSecretsに登録します。トークンには、`INSTALLER_DOMAIN` をWorkerにつなぐ権限も必要です。

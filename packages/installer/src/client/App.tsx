@@ -9,7 +9,8 @@ export function App() {
     <>
       <header className="header">
         <a href="/">
-          <span aria-hidden="true">🐤</span> hiyocord
+          <img src="/logo.png" alt="" width="40" height="40" />
+          hiyocord
         </a>
       </header>
       <main className="main">

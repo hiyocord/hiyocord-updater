@@ -1,3 +1,5 @@
+name: CI
+
 on:
   push:
     branches: [master]
@@ -21,9 +23,39 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run pack -w hiyocord-updater
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release
+          path: packages/updater/release
+          if-no-files-found: error
+
+  # 書き込みの権限を依存パッケージのコードに渡さないため、npm ciをしないジョブに分ける
+  release-updater:
+    needs: check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    concurrency: release-updater
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release
+          path: release
+      - name: release if the version is new
+        run: |
+          tag=$(jq -r '"\(.id)@\(.version)"' release/release.json)
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag is already released"
+          else
+            gh release create "$tag" release/* --title "$tag" --target "$GITHUB_SHA" --generate-notes
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
 
   deploy-installer:
-    needs: check
+    needs: release-updater
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     concurrency: deploy-installer
