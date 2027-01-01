@@ -22,7 +22,7 @@ describe("新規セットアップ", () => {
 
     expect(cloudflare.settings("nexus")).toMatchObject({ KV: "nexus", DISCORD_BOT_TOKEN: VALUES.DISCORD_BOT_TOKEN });
     const updater = cloudflare.settings("nexus-updater");
-    expect(updater).toMatchObject({ KV: "nexus", UPDATE: "UpdateWorkflow", SELF: "nexus-updater" });
+    expect(updater).toMatchObject({ KV: "nexus", UPDATE: "nexus-updater", SELF: "nexus-updater" });
     expect(JSON.parse(updater.NEXUS)).toMatchObject({ name: "nexus", url: "https://nexus.example" });
     const loader = cloudflare.settings("nexus-updater-loader");
     expect(JSON.parse(loader.UPDATER)).toMatchObject({ name: "nexus-updater", id: "hiyocord-updater" });

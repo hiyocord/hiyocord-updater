@@ -25,6 +25,8 @@ export NEXUS_KV_ID=<nexusのKVのID>
 
 - `Workers Admin`
 - `Workers KV Storage Write`
+- `D1 Write`(D1を使うサービスを追加する場合)
+- `Workers R2 Storage Write`(R2を使うサービスを追加する場合)
 
 トークンを `packages/updater/secrets.json` に書き込んでデプロイします。デプロイが終わったら、このファイルを削除します。
 

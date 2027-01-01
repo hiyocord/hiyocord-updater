@@ -23,7 +23,9 @@ export function Home() {
         <ul>
           <li>入力した値は、お使いのCloudflareアカウントにのみ保存します。</li>
           <li>ログインで取得した権限は、処理の完了後に失効させます。</li>
-          <li>自動更新のために、WorkerとKVを操作できるトークンを、お使いのCloudflareアカウントに作成します。</li>
+          <li>
+            自動更新とサービスの追加のために、WorkerやKV、D1、R2などを操作できるトークンを、お使いのCloudflareアカウントに作成します。
+          </li>
         </ul>
       </section>
     </>

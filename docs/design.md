@@ -6,18 +6,19 @@
 | --- | --- | --- |
 | [installer](../packages/installer/README.md) | nexus、updater、updater loaderをデプロイする | 利用者がログインしている間だけ使い、処理の完了後に失効させる |
 | nexus | 設定と依頼をKVに書き込み、結果を表示する | 持たない |
-| [updater](../packages/updater/src/index.ts) | nexusと各サービスを更新し、サービスを追加する | WorkerとKVを作成、変更できる |
+| [updater](../packages/updater/src/index.ts) | nexusと各サービスを更新し、サービスを追加する | Worker、KV、D1、R2などを作成、変更できる |
 | [updater loader](../packages/loader/src/index.ts) | 最新のupdaterをデプロイする | updaterだけを変更できる |
 
 updaterは別のWorker(updater loader)が更新するため、updaterに不具合があっても、修正版を公開すれば復旧します。**updater loader自身は自動更新の対象外なので、機能を増やしません。** 共通の処理は[update.ts](../packages/shared/src/update.ts)にあり、変更するとupdater loaderにも影響します。
 
-updaterのトークンは、アカウント内のすべてのWorkerとKVを操作できます。Workerの作成だけを許可する権限がないためです。実装上は、nexusと、updater自身が作成したWorker(タグ `hiyocord-service:<nexusの名前>`)だけを変更します。
+updaterのトークンは、アカウント内のすべてのWorker、KV、D1、R2、Queue、Workflowを操作できます。Workerの作成だけを許可する権限がないためです。実装上は、nexusと、updater自身が作成したWorker(タグ `hiyocord-service:<nexusの名前>`)だけを変更します。
 
 ## 更新対象のバージョン
 
 - 取得元のリポジトリの `<ID>@<バージョン>` というタグから、最も新しい安定版を選びます。`1.3.0-beta.1` のようなプレリリースは対象外です。
 - 現在より新しいバージョンにだけ更新します。現在のバージョンは、Workerのバージョンに付けたタグ(`workers/tag`)で判断します。
-- メジャーアップデートは、自動では行いません。KVなどのbindingが追加されたバージョンは、引き継ぐ設定がないためアップロードに失敗し、更新されません。
+- メジャーアップデートは、自動では行いません。bindingが追加されたバージョンでは、必要なリソースを作成してから更新します。ただし、Durable Objectが追加されたバージョンには更新しません。0%でデプロイして動作を確認することができないためです。
+- updater自身のbindingが追加されたバージョンには、自動では更新されません。installerの「自動更新を復旧する」で再デプロイします。
 - 定期実行で新しいバージョンを検出すると、その実行の中で更新します。更新を遅らせる場合は、`delay_hours` を設定します。
 
 ## 更新の流れ
@@ -30,10 +31,13 @@ nexusのWorkerを変更する処理(nexusの更新と、サービスの追加)�
 | --- | --- |
 | `check` | `release.json` を取得し、現在のバージョンと比較する |
 | `assets` | 静的ファイルのうち、変更があったものだけをアップロードする |
+| `current`、`create-*` | 現在のバージョンにないリソースを作成する。更新に失敗したら、ここで作成したものだけを削除する |
 | `code` | Workerのコードをアップロードする。KVなどの設定とSecretは、現在のバージョンから引き継ぐ |
+| `migrate-*` | D1のテーブルを更新する |
 | `stage` | 新しいバージョンを**0%でデプロイ**する。この時点では、利用者のリクエストには前のバージョンが応答する |
 | `health` | [Version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/)で新しいバージョンにだけリクエストを送り、`health_path` が200と自分のバージョンのIDを返すことを確認する |
 | `promote` | 新しいバージョンに完全に切り替える(100%) |
+| `triggers` | Workflow、Queueの受信、定期実行を登録する |
 | `register` | サービスの場合は、新しいコマンドや権限をnexusに登録する |
 | `restore` | 途中で失敗した場合に、前のバージョンに戻す |
 | `bind` | nexusの場合は、`UPDATER` のservice bindingがなければ追加する。失敗しても更新は成功として扱い、結果に警告を記録する |
@@ -61,13 +65,45 @@ nexusとupdaterの取得元は、KVではなくデプロイ時の設定で指定
 nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き込み、`UPDATER.notify()` を呼びます。通知が届かなかった依頼は、次回の定期実行で処理します。デプロイするバージョンは最初の検証時に固定し、途中で新しいバージョンが公開されても変更しません。
 
 1. 依頼の形式、必要な入力(`release.json` の `inputs`)、nexusの状態を検証する
-2. サービス用のKVと、`<nexusの名前>-<サービスのID>` という名前のWorkerを作成する。同名のWorkerが既にある場合は中止する
+2. `<nexusの名前>-<サービスのID>` という名前の、仮のWorkerを作成する。Durable Objectのクラスもここで作成する。同名のWorkerが既にある場合は中止する
 3. nexusとの相互認証に使う鍵(`HIYOCORD_*`)、`HIYOCORD_MANIFEST_ID`、`NEXUS_URL`、`NEXUS_PUBLIC_KEY` を設定する
-4. nexusの更新と同じ手順で本体をデプロイし、動作を確認する。成果物には `health_path` が必要
+4. nexusの更新と同じ手順で、リソースを作成して本体をデプロイし、動作を確認する。成果物には `health_path` が必要
 5. 成果物の `manifest`(コマンドや権限)をnexusに登録する。IDはWorkerの名前になり、URLと公開鍵はupdaterが設定する
 6. nexusに `SERVICE_<Workerの名前>` というservice bindingを追加する。このbindingは、nexusを更新しても引き継がれる
 
 利用者は追加する前に内容を確認しているため、追加したサービスは承認なしで有効になります。更新によって権限が変わった場合も、承認は求めません。利用者がnexusの画面で却下すると無効になり、更新しても無効のままです。追加に失敗した場合は、作成したリソースとnexusへの登録を削除し、失敗した理由を結果に記録します。
+
+## 使えるリソース
+
+成果物の `release.json` の `worker.bindings` に書いたリソースを、updaterが作成して接続します。
+
+| `type` | 作成するもの | 補足 |
+| --- | --- | --- |
+| `kv_namespace` | KV | |
+| `d1` | D1 | `migrations/<bindingの名前>/*.sql` を、ファイル名の順に1回ずつ適用する |
+| `queue` | Queue | 受信する場合は `worker.queue_consumers` に書く |
+| `r2_bucket` | R2のバケット | 利用者が先に、CloudflareでR2を有効にする必要がある |
+| `workflow` | Workflow | `class_name` が必要。定期実行は `schedules` に書く |
+| `durable_object_namespace` | Durable Object | `class_name` と、`worker.exports` での宣言が必要。サービスの追加時にだけ作成できる |
+| `version_metadata`、`ai`、`browser`、`images` | なし | |
+
+Workerの定期実行は `worker.crons` に書きます。無料プランでは、アカウント全体で5個までです。
+
+```json
+{
+  "bindings": [
+    { "type": "d1", "name": "DB" },
+    { "type": "queue", "name": "JOBS" },
+    { "type": "workflow", "name": "FLOW", "class_name": "Flow", "schedules": ["0 * * * *"] }
+  ],
+  "queue_consumers": [{ "binding": "JOBS", "settings": { "batch_size": 10 } }],
+  "crons": ["0 0 * * *"]
+}
+```
+
+- D1のテーブルは、新しいバージョンに切り替える前に更新します。**前のバージョンも動作し続けるSQLだけを使ってください。** 更新に失敗しても、テーブルは元に戻りません。
+- SQLは1ファイルずつ実行し、適用済みのファイル名をD1の `d1_migrations` に記録します。公開したファイルは変更せず、新しいファイルを追加してください。
+- bindingを減らしても、作成済みのリソースは削除しません。
 
 ## 成果物
 

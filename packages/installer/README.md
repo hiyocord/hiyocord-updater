@@ -19,7 +19,7 @@
 
 1. Cloudflareの **Manage Account → OAuth clients** で、OAuthアプリを作成する。
    - client secretを使わない設定(PKCE)にする
-   - scope: `workers-scripts.admin`、`account-api-tokens.write`、`workers-kv-storage.write`
+   - scope: `workers-scripts.admin`、`account-api-tokens.write`、`workers-kv-storage.write`、`d1.write`、`workers-r2.write`
    - Redirect URLs: `https://<installerのドメイン>/callback`
 2. 次の環境変数を設定して、`npm run deploy -w hiyocord-installer` を実行する。
 

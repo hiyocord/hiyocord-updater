@@ -1,7 +1,7 @@
 import { SELF } from "cloudflare:test";
 import type { Release } from "hiyocord-shared/types";
 import { beforeEach, describe, expect, test } from "vitest";
-import { clearKv, env, fakeInternet, readResult, runLoader, runUpdater } from "./fake.ts";
+import { clearKv, env, fakeInternet, packTar, readResult, runLoader, runUpdater } from "./fake.ts";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -38,7 +38,10 @@ test("nexusから呼び出せるように、updaterを接続する", async () =>
   await updateNexus();
   expect(cloudflare.latestVersion("nexus")).toMatchObject({
     tag: "0.2.0",
-    bindings: [{ type: "service", name: "UPDATER", service: "nexus-updater", entrypoint: "Requests" }],
+    bindings: [
+      { type: "kv_namespace", name: "KV", namespace_id: "nexus-kv" },
+      { type: "service", name: "UPDATER", service: "nexus-updater", entrypoint: "Requests" },
+    ],
   });
 });
 
@@ -83,23 +86,19 @@ test.each([
   expect(cloudflare.writes).toEqual([]);
 });
 
-/** 1つのファイルだけの、ustar形式の成果物 */
-async function packTar(name: string, { size = 1, count = 1 } = {}) {
-  const header = new Uint8Array(512);
-  header.set(new TextEncoder().encode(name));
-  header.set(new TextEncoder().encode(size.toString(8).padStart(11, "0")), 124);
-  header.set(new TextEncoder().encode("0"), 156);
-  const entries = Array.from({ length: count }, () => [header, new Uint8Array(512)]).flat();
-  const gzip = new Blob(entries).stream().pipeThrough(new CompressionStream("gzip"));
-  return Buffer.from(await new Response(gzip).arrayBuffer()).toString("base64");
-}
-
 test.each([
-  ["ファイルが途中で切れた", ["worker/index.js", { size: 4096 }], /破損しています/],
-  ["ファイルが重複した", ["worker/index.js", { count: 2 }], /ファイル名が正しくありません/],
-  ["親のディレクトリをたどる", ["worker/../index.js", {}], /ファイル名が正しくありません/],
-] as const)("%s成果物は使わない", async (_name, [name, options], message) => {
-  const bundle = await packTar(name, options);
+  ["ファイルが途中で切れた", [{ name: "worker/index.js", content: "a", size: 4096 }], /破損しています/],
+  [
+    "ファイルが重複した",
+    [
+      { name: "worker/index.js", content: "a" },
+      { name: "worker/index.js", content: "a" },
+    ],
+    /ファイル名が正しくありません/,
+  ],
+  ["親のディレクトリをたどる", [{ name: "worker/../index.js", content: "a" }], /ファイル名が正しくありません/],
+])("%s成果物は使わない", async (_name, entries, message) => {
+  const bundle = await packTar(entries);
   const { cloudflare } = await fakeInternet({ bundle });
   expect((await updateNexus())?.error).toMatch(message);
   expect(cloudflare.writes).toEqual([]);

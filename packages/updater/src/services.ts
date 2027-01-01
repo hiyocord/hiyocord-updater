@@ -5,14 +5,11 @@ import { getActiveVersion, messageOf } from "hiyocord-shared/cloudflare";
 import { downloadRelease } from "hiyocord-shared/github";
 import {
   createKeyPair,
-  createKv,
   createWorker,
-  deleteKv,
   deleteWorker,
   findWorker,
   isPlaceholderReady,
-  kvBindings,
-  PLACEHOLDER,
+  placeholderCode,
   secretBindings,
   textBindings,
   uploadWorker,
@@ -80,20 +77,16 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
     await getConfigurableVersion(env, nexus);
   });
 
-  const namespaces: Record<string, string> = {};
   let workerId: string | undefined;
   // 応答を受信できなかった場合も、nexusには登録されている可能性がある
   let mayBeRegistered = false;
   try {
-    for (const { name: kvName } of release.worker.bindings.filter((it) => it.type === "kv_namespace")) {
-      namespaces[kvName] = await step.do(`kv-${kvName}`, RETRY, () => createKv(env, `${name}-${kvName}`));
-    }
     const worker = await step.do("create", RETRY, () =>
       createWorker(env, name, { isPublic: true, tags: [serviceTag(nexus)] }),
     );
     workerId = worker.id;
     const publicKey = await step.do("prepare", RETRY, () =>
-      uploadPlaceholder(env, nexus, key, { id: worker.id, name, source, namespaces }),
+      uploadPlaceholder(env, nexus, key, { id: worker.id, name, source, release }),
     );
     await waitUntilReady(worker.url, step);
 
@@ -113,7 +106,11 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
     return { version: result.version, name, url: worker.url };
   } catch (e) {
     const notes: string[] = [];
-    const discarded = await succeeds(step, "discard", RETRY, () => discard(env, workerId, namespaces));
+    const discarded = await succeeds(step, "discard", RETRY, async () => {
+      if (workerId) {
+        await deleteWorker(env, workerId);
+      }
+    });
     notes.push(discarded ? "作成途中のサービスは削除しました" : `作成途中の${name}を削除できませんでした`);
     if (mayBeRegistered) {
       const unregistered = await succeeds(step, "discard-manifest", WAIT_FOR_KV, () =>
@@ -133,15 +130,6 @@ async function succeeds(step: Step, name: string, config: WorkflowStepConfig, ca
     return true;
   } catch {
     return false;
-  }
-}
-
-async function discard(env: UpdaterEnv, workerId: string | undefined, namespaces: Record<string, string>) {
-  if (workerId) {
-    await deleteWorker(env, workerId);
-  }
-  for (const id of Object.values(namespaces)) {
-    await deleteKv(env, id);
   }
 }
 
@@ -172,7 +160,7 @@ interface NewService {
   id: string;
   name: string;
   source: Source;
-  namespaces: Record<string, string>;
+  release: Release;
 }
 
 /** @returns サービスの公開鍵 */
@@ -180,15 +168,20 @@ async function uploadPlaceholder(
   env: UpdaterEnv,
   nexus: PublicTarget,
   key: string,
-  { id, name, source, namespaces }: NewService,
+  { id, name, source, release }: NewService,
 ) {
   const { values } = await readRequest(env, key);
   const keys = await createKeyPair();
   const inputs = Object.fromEntries(Object.entries(values).filter(([input]) => !RESERVED.test(input)));
+  // Durable Objectのクラスは0%でデプロイできないため、仮のWorkerのときに作成しておく
+  const durableObjects = release.worker.bindings
+    .filter((it) => it.type === "durable_object_namespace")
+    .map(({ type, name, class_name }) => ({ type, name, class_name }));
   await uploadWorker(env, id, {
-    code: PLACEHOLDER,
+    code: placeholderCode(durableObjects),
+    exports: release.worker.exports,
     bindings: [
-      ...kvBindings(namespaces),
+      ...durableObjects,
       ...textBindings({ [SOURCE]: JSON.stringify(source), [PUBLIC_KEY]: keys.publicKey }),
       ...secretBindings({
         ...inputs,

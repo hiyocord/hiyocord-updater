@@ -2,7 +2,13 @@
 import { createHash, randomBytes } from "node:crypto";
 
 const ENDPOINT = "https://dash.cloudflare.com/oauth2";
-const SCOPES = ["workers-scripts.admin", "account-api-tokens.write", "workers-kv-storage.write"];
+const SCOPES = [
+  "workers-scripts.admin",
+  "account-api-tokens.write",
+  "workers-kv-storage.write",
+  "d1.write",
+  "workers-r2.write",
+];
 
 export interface OAuthClient {
   clientId: string;

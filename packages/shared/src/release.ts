@@ -5,20 +5,30 @@ import type { Release, Source } from "./types.ts";
 // 「//」や「/\」で始まると、別のサイトのURLになる
 const LOCAL_PATH = /^\/(?![/\\])[\x21-\x7e]*$/;
 const VARIABLE_NAME = /^[A-Za-z_]\w*$/;
+const CLASS_BINDINGS = ["workflow", "durable_object_namespace"];
 const SHA256 = /^[0-9a-f]{64}$/;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isString = (value: unknown) => typeof value === "string";
+const isName = (value: unknown) => typeof value === "string" && VARIABLE_NAME.test(value);
 const isOptional = (value: unknown, check: (value: unknown) => boolean) => value === undefined || check(value);
 const isArrayOf = (value: unknown, check: (item: unknown) => boolean) => Array.isArray(value) && value.every(check);
 
 const isBinding = (value: unknown) =>
-  isObject(value) && isString(value.type) && isString(value.name) && VARIABLE_NAME.test(String(value.name));
+  isObject(value) &&
+  isString(value.type) &&
+  isName(value.name) &&
+  (CLASS_BINDINGS.includes(String(value.type)) ? isName(value.class_name) : value.class_name === undefined) &&
+  isOptional(value.schedules, (it) => isArrayOf(it, isString));
+const isQueueConsumer = (value: unknown) =>
+  isObject(value) &&
+  isString(value.binding) &&
+  isOptional(value.dead_letter_queue, isString) &&
+  isOptional(value.settings, isObject);
 const isInput = (value: unknown) =>
   isObject(value) &&
-  isString(value.name) &&
-  VARIABLE_NAME.test(String(value.name)) &&
+  isName(value.name) &&
   isOptional(value.label, isString) &&
   isOptional(value.required, (it) => typeof it === "boolean");
 
@@ -27,6 +37,8 @@ const WORKER_CHECKS: Record<string, (value: unknown) => boolean> = {
   compatibility_date: isString,
   compatibility_flags: (value) => isOptional(value, (it) => isArrayOf(it, isString)),
   bindings: (value) => isArrayOf(value, isBinding),
+  queue_consumers: (value) => isOptional(value, (it) => isArrayOf(it, isQueueConsumer)),
+  crons: (value) => isOptional(value, (it) => isArrayOf(it, isString)),
   assets: (value) => isOptional(value, isObject),
   exports: (value) => isOptional(value, isObject),
 };
@@ -67,7 +79,25 @@ export function parseRelease(text: string, source: Source, version: string): Rel
   if (duplicated) {
     throw invalid(`${duplicated}が重複しています`);
   }
+  checkReferences(checked.worker);
   return checked;
+}
+
+/** ほかの項目を参照する値が、存在するものを指しているか確認する */
+function checkReferences({ bindings, exports = {}, queue_consumers: consumers = [] }: Release["worker"]) {
+  const queues = new Set(bindings.filter((it) => it.type === "queue").map((it) => it.name));
+  const unknownQueue = consumers
+    .flatMap((it) => [it.binding, it.dead_letter_queue ?? it.binding])
+    .find((name) => !queues.has(name));
+  if (unknownQueue) {
+    throw invalid(`${unknownQueue}というQueueのbindingがありません`);
+  }
+  const unknownClass = bindings.find(
+    (it) => it.type === "durable_object_namespace" && !Object.hasOwn(exports, it.class_name ?? ""),
+  );
+  if (unknownClass) {
+    throw invalid(`${unknownClass.class_name}がexportsにありません`);
+  }
 }
 
 function parseJson(text: string) {
