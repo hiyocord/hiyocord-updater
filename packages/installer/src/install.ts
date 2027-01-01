@@ -1,14 +1,15 @@
 /** 利用者のCloudflareに、nexus、updater、updater loaderを配置する */
 import { randomBytes, randomInt } from "node:crypto";
-import { api, ApiError, findActive, messageOf } from "../../updater/src/cloudflare.ts";
-import type { BaseEnv, Source, UpdateResult, WorkerVersion } from "../../updater/src/types.ts";
+import { api, findActive, messageOf } from "hiyocord-shared/cloudflare";
+import {
+  type Binding, createKeyPair, createKv, createWorker, findWorker, isInstalling, PLACEHOLDER, secretBindings, textBindings, uploadWorker, type Worker,
+} from "hiyocord-shared/provision";
+import { loaderName, loaderSettings, updaterName, updaterSettings } from "hiyocord-shared/settings";
+import type { BaseEnv, UpdateResult, WorkerVersion } from "hiyocord-shared/types";
 
-const NEXUS: Source = { id: "hiyocord-nexus", repository: "hiyocord/hiyocord-nexus" };
-const UPDATER: Source = { id: "hiyocord-updater", repository: "hiyocord/hiyocord-updater" };
 // 名前はCloudflareが変えることがあるので、候補を順に探す
 const INSTALL_PERMISSIONS = [["Workers Admin", "Workers Scripts Write"], ["Workers KV Storage Write"]];
 const UPDATE_PERMISSIONS = [["Individual Workers Editor"]];
-const PLACEHOLDER = 'export default { fetch: () => new Response("installing", { status: 503 }) };';
 
 /** 配置する、ビルド済みのコード */
 export interface Sources {
@@ -29,24 +30,16 @@ export interface Options {
   wait?: (ms: number) => Promise<void>;
 }
 
-interface Worker {
-  id: string;
-  name: string;
-  url: string;
-}
-
-type Binding = { type: string; name: string } & Record<string, unknown>;
-
 /** @returns nexusのURL */
 export async function install(options: Options, secrets: Record<string, string>) {
   const cloudflare = connect(options);
   const { name, log } = options;
-  for (const it of [name, `${name}-updater`, `${name}-updater-loader`]) {
+  for (const it of [name, updaterName(name), loaderName(name)]) {
     if (await cloudflare.find(it)) throw new Error(`「${it}」というWorkerが既にあります。別の名前にしてください`);
   }
   try {
     const kv = await cloudflare.createKv(name);
-    const nexus = await cloudflare.createWorker(name, { subdomain: { enabled: true, previews_enabled: false }, observability: { enabled: true } });
+    const nexus = await cloudflare.createWorker(name, true, { observability: { enabled: true } });
     await cloudflare.upload(nexus, PLACEHOLDER, [
       { type: "kv_namespace", name: "KV", namespace_id: kv },
       ...secretBindings({ ...secrets, ...(await createKeys()) }),
@@ -73,47 +66,52 @@ export async function repair(options: Options) {
 
   // 途中で失敗したときは、動いているものまで消さないように、そのまま残す。もう一度直せば、余ったトークンも消える
   await deployUpdater(cloudflare, options, nexus, kv);
-  await cloudflare.deleteOldTokens([`${name}-updater`, `${name}-updater-loader`]);
+  await cloudflare.deleteOldTokens([updaterName(name), loaderName(name)]);
   log("古いトークンを無効にした");
   log(`updaterが動いた: nexus ${await updateNexus(cloudflare, nexus)}`);
   return nexus.url;
 }
 
+/** ログインのときに、利用者が許可したアカウント */
+export async function findAccount(token: string) {
+  const accounts = await api<{ id: string }[]>({ ACCOUNT_ID: "", UPDATE_TOKEN: token }, "GET", "/accounts?per_page=2");
+  const [account, another] = accounts;
+  if (!account) throw new Error("使えるアカウントがありません");
+  if (another) throw new Error("どのアカウントに配置するか決められません。もう一度ログインし、許可するアカウントを1つだけ選んでください");
+  return account.id;
+}
+
 type Cloudflare = ReturnType<typeof connect>;
 
 async function deployUpdater(cloudflare: Cloudflare, { name, sources, accountId, log }: Options, nexus: Worker, kv: string) {
-  const deploy = async (name: string, code: string, token: (worker: Worker) => Promise<string>, workflow: { binding: string; className: string }, vars: Record<string, string>) => {
-    const worker = (await cloudflare.find(name)) ?? (await cloudflare.createWorker(name, { subdomain: { enabled: false, previews_enabled: false } }));
+  const deploy = async (name: string, code: string, className: string, issueToken: () => Promise<string>, bindings: Binding[]) => {
+    const worker = (await cloudflare.find(name)) ?? (await cloudflare.createWorker(name, false));
     await cloudflare.upload(worker, code, [
       { type: "kv_namespace", name: "KV", namespace_id: kv },
-      { type: "workflow", name: workflow.binding, workflow_name: name, class_name: workflow.className },
-      ...Object.entries({ ACCOUNT_ID: accountId, ...vars }).map(([key, text]) => ({ type: "plain_text", name: key, text })),
-      ...secretBindings({ UPDATE_TOKEN: await token(worker) }),
+      ...bindings,
+      ...secretBindings({ UPDATE_TOKEN: await issueToken() }),
     ], sources.version);
-    await cloudflare.register(name, workflow.className);
+    await cloudflare.register(name, className);
+    return worker;
   };
-
-  const updater = `${name}-updater`;
   const account = `com.cloudflare.api.account.${accountId}`;
-  await deploy(updater, sources.updater, () => cloudflare.issueToken(updater, INSTALL_PERMISSIONS, { [account]: "*" }), { binding: "UPDATE", className: "UpdateWorkflow" }, {
-    SELF: updater,
-    CAN_INSTALL: "1",
-    TARGETS: JSON.stringify([{ name: nexus.name, url: nexus.url, ...NEXUS }]),
-  });
+
+  const updater = updaterName(name);
+  const { id } = await deploy(updater, sources.updater, "UpdateWorkflow", () => cloudflare.issueToken(updater, INSTALL_PERMISSIONS, { [account]: "*" }), [
+    { type: "workflow", name: "UPDATE", workflow_name: updater, class_name: "UpdateWorkflow" },
+    ...textBindings(updaterSettings(accountId, nexus)),
+  ]);
   log("updaterを配置した");
 
-  const { id } = (await cloudflare.find(updater))!;
-  const loader = `${name}-updater-loader`;
+  const loader = loaderName(name);
   const only = { [account]: { [`com.cloudflare.edge.worker.script.${id}`]: "*" } };
-  await deploy(loader, sources.loader, () => cloudflare.issueToken(loader, UPDATE_PERMISSIONS, only), { binding: "LOAD", className: "LoaderWorkflow" }, {
-    TARGET: JSON.stringify({ name: updater, ...UPDATER }),
-  });
+  await deploy(loader, sources.loader, "LoaderWorkflow", () => cloudflare.issueToken(loader, UPDATE_PERMISSIONS, only), textBindings(loaderSettings(accountId, name)));
   log("updater loaderを配置した");
 }
 
 /** 定期実行を待たずに更新させる。nexusとupdaterもここでつながる */
 async function updateNexus(cloudflare: Cloudflare, { name }: Worker) {
-  const result = await cloudflare.run(`${name}-updater`, { target: name });
+  const result = await cloudflare.run(updaterName(name), { target: name });
   if (!result.updated && !result.version) throw new Error(`nexusを配置できませんでした: ${result.reason}`);
   return result.version;
 }
@@ -126,38 +124,22 @@ function connect({ accountId, token, log, wait = (ms) => new Promise((resolve) =
   const issued = new Set<string>();
 
   return {
-    async find(name: string): Promise<Worker | undefined> {
-      try {
-        const { id, subdomain } = await call<{ id: string; subdomain: { url: string } }>("GET", `/workers/workers/${name}`);
-        return { id, name, url: subdomain.url };
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 404) return undefined;
-        throw e;
-      }
-    },
+    find: (name: string) => findWorker(env, name),
     async bindings(name: string) {
       const current = await findActive(env, name);
       return (await call<WorkerVersion>("GET", `/workers/workers/${name}/versions/${current}`)).bindings;
     },
     async createKv(title: string) {
-      const { id } = await call<{ id: string }>("POST", "/storage/kv/namespaces", { title });
+      const id = await createKv(env, title);
       created.push(`/storage/kv/namespaces/${id}`);
       return id;
     },
-    async createWorker(name: string, settings: object): Promise<Worker> {
-      const { id, subdomain } = await call<{ id: string; subdomain: { url: string } }>("POST", "/workers/workers", { name, ...settings });
-      created.push(`/workers/workers/${id}`);
-      return { id, name, url: subdomain.url };
+    async createWorker(name: string, isPublic: boolean, settings?: object) {
+      const worker = await createWorker(env, name, isPublic, settings);
+      created.push(`/workers/workers/${worker.id}`);
+      return worker;
     },
-    upload: ({ id }: Worker, code: string, bindings: Binding[], version?: string) =>
-      call("POST", `/workers/workers/${id}/versions?deploy=true`, {
-        compatibility_date: "2026-08-20",
-        compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"],
-        main_module: "index.js",
-        modules: [{ name: "index.js", content_type: "application/javascript+module", content_base64: Buffer.from(code).toString("base64") }],
-        bindings,
-        ...(version && { annotations: { "workers/tag": version } }),
-      }),
+    upload: (worker: Worker, code: string, bindings: Binding[], version?: string) => uploadWorker(env, worker, code, bindings, version),
     /** 1日1回実行する。配布元への集中を避けるため、利用者ごとに時刻をずらす */
     async register(name: string, className: string) {
       await call("PUT", `/workflows/${name}`, { class_name: className, script_name: name, schedules: [{ cron: `${randomInt(60)} ${randomInt(24)} * * *` }] });
@@ -182,8 +164,7 @@ function connect({ accountId, token, log, wait = (ms) => new Promise((resolve) =
     /** 作った直後のWorkerは、応答するまで時間がかかることがある */
     async untilReady(url: string) {
       for (let i = 0; i < 6; i++) {
-        const text = await fetch(url, { signal: AbortSignal.timeout(10_000) }).then((res) => res.text(), () => "");
-        if (text === "installing") return;
+        if (await isInstalling(url)) return;
         await wait(5_000);
       }
       throw new Error("nexusのURLが応答しません");
@@ -215,16 +196,13 @@ function connect({ accountId, token, log, wait = (ms) => new Promise((resolve) =
   };
 }
 
-const secretBindings = (secrets: Record<string, string>) => Object.entries(secrets).map(([name, text]) => ({ type: "secret_text", name, text }));
-
 /** 秘密鍵は利用者のWorkerにだけ保存し、このアプリには残さない */
 async function createKeys() {
-  const { publicKey, privateKey } = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
-  const encode = async (format: "spki" | "pkcs8", key: CryptoKey) => Buffer.from((await crypto.subtle.exportKey(format, key)) as ArrayBuffer).toString("base64");
+  const { publicKey, privateKey, algorithm } = await createKeyPair();
   return {
-    NEXUS_PUBLIC_KEY: await encode("spki", publicKey),
-    NEXUS_PRIVATE_KEY: await encode("pkcs8", privateKey),
-    NEXUS_SIGNATURE_ALGORITHM: "ed25519",
+    NEXUS_PUBLIC_KEY: publicKey,
+    NEXUS_PRIVATE_KEY: privateKey,
+    NEXUS_SIGNATURE_ALGORITHM: algorithm,
     JWT_SECRET: randomBytes(32).toString("base64"),
   };
 }

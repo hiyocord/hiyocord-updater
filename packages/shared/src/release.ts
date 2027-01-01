@@ -1,8 +1,8 @@
 /** GitHub Releasesの成果物を取得し、Workerの新しい版としてアップロードする。updater loaderとupdaterが共有する */
 import type { WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { api, findActive, scriptPath } from "./cloudflare.ts";
-import type { BaseEnv, Release, Source, Target, WorkerVersion } from "./types.ts";
+import { api, findActive, messageOf, scriptPath } from "./cloudflare.ts";
+import type { BaseEnv, Release, Source, Step, Target, WorkerVersion } from "./types.ts";
 
 export const RETRY: WorkflowStepConfig = { retries: { limit: 2, delay: "5 seconds", backoff: "constant" }, timeout: "2 minutes" };
 
@@ -79,13 +79,20 @@ async function reasonToWait(env: BaseEnv, target: Target, version: string) {
 }
 
 /**
- * 結果を残す。nexusの画面で、自動更新が止まっていることに気づけるようにする
+ * 実行した結果を残す。nexusの画面で、自動更新が止まっていることに気づけるようにする。失敗も残してから、失敗として終わる
  * @param kind status: 更新の結果 / install: サービスの追加の結果
  */
-export async function record(env: BaseEnv, target: { name: string }, result: { ok: boolean; error?: string }, kind: "status" | "install" = "status") {
-  // Workflowsは、ステップをまたぐエラーの文に種類の名前を付ける
-  const error = result.error?.replace(/^(\w*Error: )+/, "");
-  await env.KV?.put(`updater:${kind}:${target.name}`, JSON.stringify({ at: Date.now(), ...result, error }));
+export async function recorded<T extends object>(env: BaseEnv, step: Step, name: string, kind: "status" | "install", run: () => Promise<T>) {
+  const write = (result: object) => env.KV?.put(`updater:${kind}:${name}`, JSON.stringify({ at: Date.now(), ...result }));
+  try {
+    const result = await run();
+    await step.do("record", RETRY, async () => write({ ok: true, ...result }));
+    return result;
+  } catch (e) {
+    // Workflowsは、ステップをまたぐエラーの文に種類の名前を付ける
+    await step.do("record-error", RETRY, async () => write({ ok: false, error: messageOf(e).replace(/^(\w*Error: )+/, "") }));
+    throw e;
+  }
 }
 
 const assetPath = ({ id, repository }: Source, version: string, file: string) => `${repository}/releases/download/${id}@${version}/${file}`;

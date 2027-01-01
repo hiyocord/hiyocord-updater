@@ -1,94 +1,58 @@
 # 手動でデプロイする
 
-自分でビルドしたupdaterとupdater loaderを、[Wrangler](https://developers.cloudflare.com/workers/wrangler/)で配置する開発者向けの手順です。
+installerを使わず、自分でビルドしたupdaterとupdater loaderを配置する手順です。
 
 ## 用意するもの
-- Node.js 22.18以上
+- Node.js 22.19以上
 - 配置済みの[nexus](https://github.com/hiyocord/hiyocord-nexus/tree/master/packages/hiyocord-nexus)。Workerの名前、URL、KVのIDを使います
 
 ```bash
 git clone https://github.com/hiyocord/hiyocord-updater
 cd hiyocord-updater
 npm ci
-npm run build
-npx wrangler login
+npx cf auth login
+
+export CLOUDFLARE_ACCOUNT_ID=<アカウントID>
+export NEXUS_NAME=<nexusのWorkerの名前>
+export NEXUS_URL=<nexusのURL>
+export NEXUS_KV_ID=<nexusのKVのID>
 ```
 
 ## 1. updaterを配置する
-`updater.json` を作ります。`<>` の部分と、`hiyocord-nexus` などのWorkerの名前を自分の環境に合わせます。
-
-```json
-{
-  "name": "hiyocord-updater",
-  "main": "packages/updater/dist/updater.js",
-  "compatibility_date": "2026-08-20",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "workers_dev": false,
-  "preview_urls": false,
-  "kv_namespaces": [{ "binding": "KV", "id": "<nexusのKVのID>" }],
-  "workflows": [
-    { "binding": "UPDATE", "name": "hiyocord-updater", "class_name": "UpdateWorkflow", "schedules": "17 4 * * *" }
-  ],
-  "vars": {
-    "ACCOUNT_ID": "<アカウントID>",
-    "SELF": "hiyocord-updater",
-    "CAN_INSTALL": "1",
-    "TARGETS": "[{\"name\":\"hiyocord-nexus\",\"url\":\"<nexusのURL>\",\"id\":\"hiyocord-nexus\",\"repository\":\"hiyocord/hiyocord-nexus\"}]"
-  }
-}
-```
-
-- `SELF` は `name` と同じ値にします。
-- 変数とbindingは、すべて設定します。足りないと、updater loaderがupdaterを入れ替えられません。
-
 [APIトークン](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)を、自分のアカウントを対象に、次の権限で作ります。名前はCloudflare APIでの表記です。
 
 - `Workers Admin`
 - `Workers KV Storage Write`
 
-```bash
-npx wrangler deploy --config updater.json
-npx wrangler secret put UPDATE_TOKEN --config updater.json
+`packages/updater/secrets.json` に書いて配置します。終わったら、このファイルは消します。
+
+```json
+{ "UPDATE_TOKEN": "<作ったトークン>" }
 ```
+
+```bash
+npm run deploy -w hiyocord-updater -- --secrets-file secrets.json
+```
+
+`<nexusの名前>-updater` というWorkerができます。
 
 ## 2. 動作を確かめる
 ```bash
-npx wrangler workflows trigger hiyocord-updater '{"target":"hiyocord-nexus"}' --config updater.json
-npx wrangler workflows instances describe hiyocord-updater latest --config updater.json
+npx cf workflows instances create "$NEXUS_NAME-updater" --params "{\"target\":\"$NEXUS_NAME\"}"
 ```
+
+結果は、Cloudflareの画面の **Workflows** で確かめます。
 
 手動で配置したnexusには版のタグがないので、**最初の実行で、配布中の版に入れ替わります。** 成功すると、nexusに `UPDATER` というservice bindingが付き、管理画面からサービスを追加できるようになります。
 
 ## 3. updater loaderを配置する
-updaterを自分で更新する場合は、不要です。
+updaterを自分で更新する場合は、不要です。**updaterの最初のReleaseが出るまで、この手順は使えません。**
 
-`loader.json` を作ります。**updaterの配布はまだ始まっていないので、最初のReleaseが出るまでこの手順は使えません。**
-
-```json
-{
-  "name": "hiyocord-updater-loader",
-  "main": "packages/updater/dist/loader.js",
-  "compatibility_date": "2026-08-20",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "workers_dev": false,
-  "preview_urls": false,
-  "kv_namespaces": [{ "binding": "KV", "id": "<nexusのKVのID>" }],
-  "workflows": [
-    { "binding": "LOAD", "name": "hiyocord-updater-loader", "class_name": "LoaderWorkflow", "schedules": "47 3 * * *" }
-  ],
-  "vars": {
-    "ACCOUNT_ID": "<アカウントID>",
-    "TARGET": "{\"name\":\"hiyocord-updater\",\"id\":\"hiyocord-updater\",\"repository\":\"hiyocord/hiyocord-updater\"}"
-  }
-}
-```
-
-APIトークンは、`Individual Workers Editor` の権限で、updaterのWorkerだけを対象にして作ります。
+APIトークンは、`Individual Workers Editor` の権限で、`<nexusの名前>-updater` だけを対象にして作ります。1と同じように `packages/loader/secrets.json` に書きます。
 
 ```bash
-npx wrangler deploy --config loader.json
-npx wrangler secret put UPDATE_TOKEN --config loader.json
-npx wrangler workflows trigger hiyocord-updater-loader --config loader.json
+npm run deploy -w hiyocord-updater-loader -- --secrets-file secrets.json
+npx cf workflows instances create "$NEXUS_NAME-updater-loader"
 ```
 
-updater loaderは自動更新されません。新しくするときは、ビルドし直して `wrangler deploy` を実行します。
+updater loaderは自動更新されません。新しくするときは、もう一度 `npm run deploy` を実行します。

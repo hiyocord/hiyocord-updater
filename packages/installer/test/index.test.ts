@@ -1,10 +1,9 @@
 import { expect, test, vi } from "vitest";
-import { createWorker, type Env } from "../src/index.ts";
+import { createApp, type Env } from "../src/index.ts";
 
 const ORIGIN = "https://installer.example";
-const worker = createWorker({ updater: "// updater", loader: "// loader", version: "0.1.0" }, async () => {});
-const call = (path: string, init?: RequestInit, env: Env = { OAUTH_CLIENT_ID: "client", CLOUDFLARE_ACCOUNT_ID: "acc" }, ctx: object = { access: {} }) =>
-  worker.fetch(new Request(`${ORIGIN}${path}`, init), env, ctx);
+const app = createApp({ updater: "// updater", loader: "// loader", version: "0.1.0" }, async () => {});
+const call = (path: string, init?: RequestInit, env: Env = { OAUTH_CLIENT_ID: "client" }) => app.fetch(new Request(`${ORIGIN}${path}`, init), env);
 const login = (values: object, origin = ORIGIN) => call("/login", { method: "POST", headers: { Origin: origin }, body: new URLSearchParams({ ...values }) });
 
 const INPUT = {
@@ -27,7 +26,7 @@ async function submit(values: object) {
 }
 
 /** Cloudflareの代わり。作られたものを覚える */
-function fakeCloudflare(instances: object[] = [{ status: "complete", output: { updated: true, version: "0.4.1" } }]) {
+function fakeCloudflare(instances: object[] = [{ status: "complete", output: { updated: true, version: "0.4.1" } }], accounts = ["acc"]) {
   const existing = new Map<string, any>();
   const uploads = new Map<string, any>();
   const tokens = new Map<string, any>([["t-old", { name: "nexus-updater" }], ["t-other", { name: "other" }]]);
@@ -60,6 +59,7 @@ function fakeCloudflare(instances: object[] = [{ status: "complete", output: { u
       return Response.json({ access_token: "oauth-secret" });
     }
     if (url.hostname !== "api.cloudflare.com") return new Response("installing");
+    if (url.pathname === "/client/v4/accounts") return Response.json({ success: true, result: accounts.map((id) => ({ id })) });
     const result = handle(init!.method!, url.pathname.replace("/client/v4/accounts/acc", ""), init?.body && JSON.parse(String(init.body)));
     return Response.json({ success: result !== undefined, result }, { status: result === undefined ? 404 : 200 });
   });
@@ -78,7 +78,7 @@ test("nexus、updater、updater loaderを配置し、必要な権限だけを渡
   expect(updater).toMatchObject({ KV: "nexus", UPDATE: "UpdateWorkflow", SELF: "nexus-updater", CAN_INSTALL: "1", UPDATE_TOKEN: "token-secret-nexus-updater" });
   expect(JSON.parse(updater.TARGETS)).toEqual([{ name: "nexus", url: "https://nexus.example", id: "hiyocord-nexus", repository: "hiyocord/hiyocord-nexus" }]);
   const loader = cf.values("nexus-updater-loader");
-  expect(loader).toMatchObject({ KV: "nexus", LOAD: "LoaderWorkflow", UPDATE_TOKEN: "token-secret-nexus-updater-loader" });
+  expect(loader).toMatchObject({ KV: "nexus", UPDATE_TOKEN: "token-secret-nexus-updater-loader" });
   expect(JSON.parse(loader.TARGET)).toEqual({ name: "nexus-updater", id: "hiyocord-updater", repository: "hiyocord/hiyocord-updater" });
   // updater loaderが新しい版かどうかを判断できるように、版を付ける
   expect(cf.uploads.get("nexus-updater").annotations).toEqual({ "workers/tag": "0.1.0" });
@@ -139,8 +139,13 @@ test("直している途中で失敗しても、配置済みのものは消さ�
   expect(cf.existing.size).toBe(5);
 });
 
-test("Accessの認証がないリクエストや、他のサイトからのログインは断る", async () => {
-  expect((await call("/", {}, undefined, {})).status).toBe(403);
+test.each([[[], /使えるアカウントがありません/], [["a", "b"], /1つだけ選んで/]])("許可されたアカウントが1つでなければ、何も作らない", async (accounts, message) => {
+  const cf = fakeCloudflare(undefined, accounts);
+  expect((await submit(INPUT)).html).toMatch(message);
+  expect([cf.existing.size, cf.loggedIn()]).toEqual([0, false]);
+});
+
+test("他のサイトからのログインや、途中からの呼び出しは断る", async () => {
   expect((await login(INPUT, "https://evil.example")).status).toBe(403);
   expect((await call("/callback?code=c&state=s")).status).toBe(400);
 });

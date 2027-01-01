@@ -5,8 +5,8 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "build": "cf build",
     "test": "vitest run",
-    "predeploy": "npm run build -w hiyocord-updater",
-    "deploy": "wrangler deploy"
+    "deploy": "cf deploy"
   }
 }

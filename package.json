@@ -3,23 +3,24 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.19"
   },
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w hiyocord-updater",
+    "build": "npm run build -w hiyocord-updater -w hiyocord-updater-loader -w hiyocord-installer",
     "typecheck": "npm run build && tsc",
-    "test": "npm test --workspaces"
+    "test": "npm test --workspaces --if-present"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261229.1",
     "@types/node": "^24.19.5",
-    "esbuild": "^0.28.1",
+    "cf": "^1.4.0",
     "typescript": "^5.9.3",
-    "vitest": "^5.1.2",
-    "wrangler": "^4.125.0"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

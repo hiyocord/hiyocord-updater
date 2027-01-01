@@ -1,7 +1,7 @@
-// wrangler.jsoncのrulesにより、コードではなく文字列として読み込まれる
-import loader from "../../updater/dist/loader.js";
-import updater from "../../updater/dist/updater.js";
+// updaterとupdater loaderは実行せず、利用者のCloudflareに置くコードとして読み込む
+import loader from "../../loader/.cloudflare/output/v1/workers/default/bundle/index.js?raw";
+import updater from "../../updater/.cloudflare/output/v1/workers/default/bundle/index.js?raw";
 import { version } from "../../updater/package.json";
-import { createWorker } from "./index.ts";
+import { createApp } from "./index.ts";
 
-export default createWorker({ updater: updater as unknown as string, loader: loader as unknown as string, version });
+export default createApp({ updater, loader, version });

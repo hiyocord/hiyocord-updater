@@ -1,15 +1,15 @@
 /**
- * nexusと各サービスを更新するWorkflow。updater loader(loader.ts)が最新の版を配置する。
+ * nexusと各サービスを更新するWorkflow。updater loaderが最新の版を配置する。
  *
  * 無料プランの上限は、CPU時間(10ms)がステップごと、外部通信(50回)が実行ごとなので、
  * 重い処理は別々のステップに、更新対象は別々の実行に分けている
  */
 import { WorkerEntrypoint, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { api, messageOf, scriptPath } from "./cloudflare.ts";
-import { deploy, downloadFiles, findUpdate, record, RETRY, sha256, uploadCode } from "./release.ts";
+import { api, messageOf, scriptPath } from "hiyocord-shared/cloudflare";
+import { deploy, downloadFiles, findUpdate, recorded, RETRY, sha256, uploadCode } from "hiyocord-shared/release";
 import { bindServices, findRequests, findServices, installService, parseKey, readService, registerManifest, type ServiceRequest } from "./services.ts";
-import type { PublicTarget, Release, ServiceTarget, Step, UpdateParams, UpdateResult, UpdaterEnv } from "./types.ts";
+import type { PublicTarget, Release, ServiceTarget, Step, UpdateParams, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
 
 const HEALTH_CHECKS = 5;
 // 更新は終わっているので、次の定期実行では登録し直さない。一時的な失敗で諦めないように長めに試す
@@ -58,7 +58,7 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
     if (!nexus) throw new NonRetryableError("TARGETSにnexusがありません");
     const { target, service, install } = event.payload ?? {};
     if (install) {
-      return this.record(install.name, step, "install", async () => {
+      return recorded(this.env, step, install.name, "install", async () => {
         try {
           return await installService(this.env, nexus, install.key, step, (it) => this.updateService(nexus, it, step));
         } finally {
@@ -68,13 +68,13 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
       });
     }
     if (service) {
-      return this.record(service, step, "status", async () =>
+      return recorded(this.env, step, service, "status", async () =>
         this.updateService(nexus, await step.do("service", RETRY, () => readService(this.env, nexus, service)), step));
     }
     if (target) {
       const found = targets.find((it) => it.name === target);
       if (!found) throw new NonRetryableError(`更新対象ではありません: ${target}`);
-      return this.record(target, step, "status", async () => {
+      return recorded(this.env, step, target, "status", async () => {
         const result = await update(this.env, found, step);
         // 配置した直後は、nexusからupdaterを呼び出せるようにつなぐ
         if (this.env.CAN_INSTALL && found === nexus) await step.do("bind", RETRY, () => bindServices(this.env, found)).catch(() => {});
@@ -105,18 +105,6 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
     const { manifest, ...rest } = result;
     await step.do("register", REGISTER_RETRY, () => registerManifest(nexus, service, manifest));
     return rest;
-  }
-
-  /** 結果を残す。失敗も残してから、失敗として終わる */
-  private async record<T>(name: string, step: Step, kind: "status" | "install", run: () => Promise<T>) {
-    try {
-      const result = await run();
-      await step.do("record", RETRY, () => record(this.env, { name }, { ok: true, ...result }, kind));
-      return result;
-    } catch (e) {
-      await step.do("record-error", RETRY, () => record(this.env, { name }, { ok: false, error: messageOf(e) }, kind));
-      throw e;
-    }
   }
 }
 

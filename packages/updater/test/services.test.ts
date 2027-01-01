@@ -1,6 +1,6 @@
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Requests } from "../src/updater.ts";
+import type { Requests } from "../src/index.ts";
 import { env, fakeCloudflare, record, run, update } from "./fake.ts";
 
 beforeEach(async () => {

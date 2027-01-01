@@ -1,6 +1,6 @@
 # hiyocord-installer
 
-画面に入力した値で、hiyocordをCloudflareに配置するWebアプリです。今は、installerを動かしているアカウントにだけ配置できます。
+https://setup.hiyocord.org で、画面に入力した値を使って、利用者のCloudflareにhiyocordを配置するWebアプリです。
 
 | 画面 | できること |
 |---|---|
@@ -11,10 +11,12 @@
 - ログインで得た権限は保存せず、最後に失効させます。
 - 入力は、ログインから戻るまでブラウザのCookie(HttpOnly、最長10分)に置きます。installerには保存しません。
 - nexusの署名鍵と `JWT_SECRET` は配置するときに作り、利用者のWorkerのSecretにだけ保存します。
-- **Cloudflare Accessが認証していないリクエストは、すべて403にします。**
 
 ## 初回の設定
-1. デフォルトブランチへのマージで配置する。`CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` のSecretを使う。
-2. Cloudflareの **Workers & Pages → hiyocord-installer → Access** で、使う人だけを許可する。
-3. WorkerのURLを開き、表示された `https://…/callback` を、CloudflareのOAuthアプリのRedirect URLsに登録する。OAuthアプリは、秘密鍵を使わない設定(PKCE)にし、scopeに `workers-scripts.admin`、`account-api-tokens.write`、`workers-kv-storage.write` を付ける。
-4. Workerの **Settings → Variables and Secrets** に、`OAUTH_CLIENT_ID`(Text)としてClient IDを登録する。
+1. Cloudflareの **Manage Account → OAuth clients** で、OAuthアプリを作る。
+   - 秘密鍵を使わない設定(PKCE)にする
+   - scope: `workers-scripts.admin`、`account-api-tokens.write`、`workers-kv-storage.write`
+   - Redirect URLs: `https://setup.hiyocord.org/callback`
+2. OAuthアプリの **Change Visibility** でpublicにする。[client URLのドメインの所有確認](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/)が必要で、**publicにすると元に戻せない。** privateのままだと、自分のアカウントのメンバーしか使えない。
+3. リポジトリのActionsのVariablesに、`OAUTH_CLIENT_ID` を登録する。
+4. デフォルトブランチへのマージで配置する。`CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` のSecretを使う。トークンには、`hiyocord.org` にWorkerのドメインを追加できる権限も必要。

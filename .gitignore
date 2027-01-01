@@ -1,7 +1,6 @@
 node_modules
-.wrangler
 release/
-dist/
-# docs/deploy.mdで作る設定
-/updater.json
-/loader.json
+.cloudflare/
+.wrangler/
+# docs/deploy.mdで作るファイル
+secrets.json

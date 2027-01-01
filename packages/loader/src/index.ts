@@ -4,21 +4,13 @@
  * updaterが壊れていても動くので、直した版が公開されれば自動で復旧する
  */
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
-import { messageOf } from "./cloudflare.ts";
-import { deploy, findUpdate, record, RETRY, uploadCode } from "./release.ts";
-import type { LoaderEnv, Step, Target, UpdateResult } from "./types.ts";
+import { deploy, findUpdate, recorded, RETRY, uploadCode } from "hiyocord-shared/release";
+import type { LoaderEnv, Step, Target, UpdateResult } from "hiyocord-shared/types";
 
 export class LoaderWorkflow extends WorkflowEntrypoint<LoaderEnv> {
   override async run(_event: WorkflowEvent<unknown>, step: WorkflowStep) {
     const target: Target = JSON.parse(this.env.TARGET);
-    try {
-      const result = await load(this.env, target, step);
-      await step.do("record", RETRY, () => record(this.env, target, { ok: true, ...result }));
-      return result;
-    } catch (e) {
-      await step.do("record-error", RETRY, () => record(this.env, target, { ok: false, error: messageOf(e) }));
-      throw e;
-    }
+    return recorded(this.env, step, target.name, "status", () => load(this.env, target, step));
   }
 }
 

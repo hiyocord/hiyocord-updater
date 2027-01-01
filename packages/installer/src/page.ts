@@ -8,7 +8,7 @@ interface Content {
   links?: { href: string; label: string }[];
 }
 
-const WAIT = "<p><small>許可した後、結果が出るまで数分かかることがあります。画面を閉じずにお待ちください。</small></p>";
+const WAIT = "<p><small>許可する画面では、配置するアカウントを1つだけ選んでください。許可した後、結果が出るまで数分かかることがあります。画面を閉じずにお待ちください。</small></p>";
 
 const escape = (text: string) => text.replace(/[&<>"']/g, (it) => `&#${it.charCodeAt(0)};`);
 

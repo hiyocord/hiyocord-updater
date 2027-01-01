@@ -2,7 +2,7 @@
 import { introspectWorkflow } from "cloudflare:test";
 import { env as workerEnv } from "cloudflare:workers";
 import { vi } from "vitest";
-import type { LoaderEnv, Release, Source, UpdateParams, UpdaterEnv, WorkerVersion } from "../src/types.ts";
+import type { LoaderEnv, Release, Source, UpdateParams, UpdaterEnv, WorkerVersion } from "hiyocord-shared/types";
 
 export const env = workerEnv as unknown as Required<UpdaterEnv & LoaderEnv> & { LOAD: Workflow; SOURCE: Source; BUNDLE: string };
 const bytes = (base64: string) => Buffer.from(base64, "base64");

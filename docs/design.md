@@ -5,10 +5,10 @@
 |---|---|---|
 | [installer](../packages/installer/README.md) | nexus、updater、updater loaderを配置する | 利用者がログインしている間だけ使い、終わったら失効させる |
 | nexus | 設定と依頼をKVに書き、結果を表示する | 持たない |
-| [updater](../packages/updater/src/updater.ts) | nexusと各サービスを更新し、サービスを追加する | WorkerとKVを作成、変更できる |
-| [updater loader](../packages/updater/src/loader.ts) | 最新のupdaterを配置する | updaterだけを変更できる |
+| [updater](../packages/updater/src/index.ts) | nexusと各サービスを更新し、サービスを追加する | WorkerとKVを作成、変更できる |
+| [updater loader](../packages/loader/src/index.ts) | 最新のupdaterを配置する | updaterだけを変更できる |
 
-updaterを別のWorkerが入れ替えるので、壊れたupdaterを配っても、直した版を出せば復旧します。**updater loader自身は自動更新されないので、機能を増やしません。** 共通の処理は[release.ts](../packages/updater/src/release.ts)にあり、変更するとupdater loaderにも影響します。
+updaterを別のWorkerが入れ替えるので、壊れたupdaterを配っても、直した版を出せば復旧します。**updater loader自身は自動更新されないので、機能を増やしません。** 共通の処理は[release.ts](../packages/shared/src/release.ts)にあり、変更するとupdater loaderにも影響します。
 
 updaterのトークンは、アカウント内のすべてのWorkerとKVを操作できます。Workerの作成だけを許す権限がないためです。コードの上では、nexusと、自分が作ったWorker(タグ `hiyocord-service:<nexusの名前>`)だけを変更します。
 
@@ -58,8 +58,6 @@ nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き、`U
 サービスは、利用者がnexusの画面で承認するまで使われません。更新で権限が変わると、承認待ちに戻ります。追加に失敗したら、作ったものを消して結果に理由を書きます。
 
 ## 成果物
-updaterは、成果物の署名を確かめません。正しい成果物かどうかは、取得元のリポジトリを信頼することで判断します。
-
 配布する側は、次のようにします。
 
 - リポジトリの[immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)を有効にし、公開したファイルを後から差し替えられないようにする

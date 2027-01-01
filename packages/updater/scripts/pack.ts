@@ -15,11 +15,14 @@ const [outDir] = process.argv.slice(2);
 if (!outDir) throw new Error("Usage: pack.ts <outDir>");
 
 const { name, version } = JSON.parse(readFileSync("package.json", "utf8"));
-const MAIN_MODULE = "updater.js";
+// 配置したときの設定を引き継ぐ。ここに出る設定を増やすと、配置済みの利用者には自動で入らなくなる
+const output = ".cloudflare/output/v1/workers/default";
+const config: { compatibilityDate: string; compatibilityFlags: string[]; env: Record<string, { type: string }> } = JSON.parse(readFileSync(join(output, "worker.config.json"), "utf8"));
+const bindings = Object.entries(config.env).filter(([, { type }]) => type !== "secret").map(([name]) => ({ type: "inherit", name }));
 
 const staging = mkdtempSync(join(tmpdir(), "release-"));
 try {
-  cpSync(join("dist", MAIN_MODULE), join(staging, "worker", MAIN_MODULE));
+  cpSync(join(output, "bundle"), join(staging, "worker"), { recursive: true });
   // 同じ入力から同じファイルができるように、順序と属性を固定する
   const tar = execFileSync("tar", [
     "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "--mode=u=rwX,go=rX", "--format=ustar",
@@ -32,11 +35,10 @@ try {
     version,
     commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     worker: {
-      main_module: MAIN_MODULE,
-      compatibility_date: "2026-08-20",
-      compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"],
-      // 配置したときの設定を引き継ぐ。ここに足すと、配置済みの利用者には自動で入らなくなる
-      bindings: ["ACCOUNT_ID", "TARGETS", "SELF", "CAN_INSTALL", "UPDATE", "KV"].map((binding) => ({ type: "inherit", name: binding })),
+      main_module: "index.js",
+      compatibility_date: config.compatibilityDate,
+      compatibility_flags: config.compatibilityFlags,
+      bindings,
     },
     bundle: { size: bundle.length, sha256: createHash("sha256").update(bundle).digest("hex") },
   };

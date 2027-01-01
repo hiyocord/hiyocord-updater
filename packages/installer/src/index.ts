@@ -1,17 +1,11 @@
-import { messageOf } from "../../updater/src/cloudflare.ts";
+import { messageOf } from "hiyocord-shared/cloudflare";
 import { type Form, INSTALL, parseForm, REPAIR } from "./forms.ts";
-import { install, type Options, repair, type Sources } from "./install.ts";
+import { findAccount, install, type Options, repair, type Sources } from "./install.ts";
 import { authorizeUrl, createLogin, exchangeCode, type Login, revoke } from "./oauth.ts";
 import { renderPage } from "./page.ts";
 
 export interface Env {
-  CLOUDFLARE_ACCOUNT_ID?: string;
-  OAUTH_CLIENT_ID?: string;
-}
-
-/** Cloudflare Accessが認証したリクエストにだけ `access` が付く */
-export interface Context {
-  access?: object;
+  OAUTH_CLIENT_ID: string;
 }
 
 const FORMS: Record<Form["kind"], Form> = { install: INSTALL, repair: REPAIR };
@@ -25,25 +19,21 @@ interface Pending {
 }
 
 /** @param sources 利用者のCloudflareに置くコード */
-export const createWorker = (sources: Sources, wait?: Options["wait"]) => ({
-  async fetch(request: Request, env: Env, ctx: Context): Promise<Response> {
-    if (!ctx.access) return new Response("Cloudflare Accessでの認証が必要です", { status: 403 });
-
+export const createApp = (sources: Sources, wait?: Options["wait"]) => ({
+  async fetch(request: Request, { OAUTH_CLIENT_ID: clientId }: Env): Promise<Response> {
     const url = new URL(request.url);
     const redirectUri = `${url.origin}/callback`;
-    const { OAUTH_CLIENT_ID: clientId, CLOUDFLARE_ACCOUNT_ID: accountId } = env;
-    if (!clientId || !accountId) {
-      return page({ message: "OAUTH_CLIENT_IDとCLOUDFLARE_ACCOUNT_IDを設定してください。", details: `OAuthアプリのRedirect URLs: ${redirectUri}` });
-    }
+    if (!clientId) return page({ message: "準備中です。", details: `OAuthアプリのRedirect URLs: ${redirectUri}`, status: 503 });
 
     switch (`${request.method} ${url.pathname}`) {
       case "GET /":
         return page({ message: "hiyocordを、あなたのCloudflareで動かします。", links: [
           { href: "/install", label: "配置する" },
           { href: "/repair", label: "自動更新を直す" },
+          { href: "https://github.com/hiyocord/hiyocord-updater", label: "このアプリのコードと、自分で配置する手順" },
         ] });
       case "GET /install":
-        return page({ message: "先にDiscord Developer Portalでアプリを作り、値を入力してください。入力した値は、あなたのWorkerにだけ保存します。", form: INSTALL });
+        return page({ message: "先にDiscord Developer Portalでアプリを作り、値を入力してください。入力した値は、あなたのWorkerにだけ保存します。ログインで許可された権限は、配置が終わったら手放します。", form: INSTALL });
       case "GET /repair":
         return page({ message: "配置済みのnexusに、updaterを入れ直します。nexusの設定とデータは変わりません。", form: REPAIR });
       case "POST /login":
@@ -71,9 +61,9 @@ export const createWorker = (sources: Sources, wait?: Options["wait"]) => ({
       let token: string | undefined;
       let nexus: string | undefined;
       try {
-        token = await exchangeCode(clientId!, redirectUri, code, pending.login);
+        token = await exchangeCode(clientId, redirectUri, code, pending.login);
         const { name = "", ...secrets } = pending.values;
-        const options: Options = { accountId: accountId!, token, name, sources, log, wait };
+        const options: Options = { accountId: await findAccount(token), token, name, sources, log, wait };
         nexus = pending.kind === "install" ? await install(options, secrets) : await repair(options);
         if (pending.kind === "install") {
           log(`\nDiscord Developer Portalで、次の2つを設定してください。\nInteractions Endpoint URL: ${nexus}/interactions\nOAuth2のRedirects: ${nexus}/callback`);
@@ -81,7 +71,7 @@ export const createWorker = (sources: Sources, wait?: Options["wait"]) => ({
       } catch (e) {
         log(`失敗: ${messageOf(e)}`);
       }
-      if (token) await revoke(clientId!, token).catch((e: unknown) => log(messageOf(e)));
+      if (token) await revoke(clientId, token).catch((e: unknown) => log(messageOf(e)));
       return page({
         message: nexus ? "完了しました。" : "失敗しました。",
         details: lines.join("\n"),

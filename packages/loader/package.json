@@ -1,0 +1,11 @@
+{
+  "name": "hiyocord-updater-loader",
+  "private": true,
+  "description": "最新のupdaterを配置する",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "cf build --mode release",
+    "deploy": "cf deploy"
+  }
+}

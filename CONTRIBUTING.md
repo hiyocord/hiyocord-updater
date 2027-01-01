@@ -5,13 +5,17 @@
 ## 構成
 | ディレクトリ | 内容 |
 |---|---|
-| `packages/updater/` | updaterとupdater loader。それぞれ1つのファイルにまとめて配る |
-| `packages/installer/` | 利用者のCloudflareに配置するWebアプリ |
+| `packages/updater/` | nexusとサービスを更新し、サービスを追加する |
+| `packages/loader/` | updater loader |
+| `packages/installer/` | 利用者のCloudflareに配置するWebアプリ。updaterとupdater loaderのビルド結果を含む |
+| `packages/shared/` | 共通の処理と、updaterとupdater loaderに渡す設定 |
+
+ビルドには[Vite](https://vite.dev/)、Cloudflareへの配置には[cf](https://developers.cloudflare.com/cf/)を使います。
 
 updaterのテストは、ビルドしたファイルをローカルのWorkflowsとKVで動かします。Cloudflare APIとGitHub Releasesだけを `fake.ts` が代わります。
 
 ## 開発
-Node.js 22.18以上を使います。
+Node.js 22.19以上を使います。
 
 ```bash
 npm ci
