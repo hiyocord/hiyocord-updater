@@ -1,5 +1,11 @@
 # hiyocord-updater
 
+## 0.5.0
+
+### Minor Changes
+
+- [#13](https://github.com/hiyocord/hiyocord-updater/pull/13) [`4ee69ed`](https://github.com/hiyocord/hiyocord-updater/commit/4ee69ed0c5880373171c202e681b3500867ceb82) Thanks [@kurages](https://github.com/kurages)! - nexusの画面から、定期実行を待たずにサービスを更新できるようにする。サービスごとに更新の履歴を残し、サービスのバージョンをnexusに登録する
+
 ## 0.4.0
 
 ### Minor Changes
