@@ -91,17 +91,20 @@ export async function record(env: BaseEnv, target: { name: string }, result: { o
   await env.KV?.put(`updater:${kind}:${target.name}`, JSON.stringify({ at: Date.now(), ...result, error }));
 }
 
-/** 配布中の版のrelease.jsonを返す */
-export async function downloadRelease({ id, repository }: Source): Promise<Release> {
-  const release: Release = JSON.parse(new TextDecoder().decode(await get(`${repository}/releases/latest/download/release.json`)));
-  if (release.schema_version !== 1 || release.id !== id) throw new NonRetryableError("対象と違う成果物です");
+/** リポジトリのLatestのReleaseには、そのリポジトリで配るすべての製品が「<ID>.json」と「<ID>.tar.gz」で入っている */
+const assetPath = ({ id, repository }: Source, extension: string) => `${repository}/releases/latest/download/${id}.${extension}`;
+
+/** 配布中の版の情報を返す */
+export async function downloadRelease(source: Source): Promise<Release> {
+  const release: Release = JSON.parse(new TextDecoder().decode(await get(assetPath(source, "json"))));
+  if (release.schema_version !== 1 || release.id !== source.id) throw new NonRetryableError("対象と違う成果物です");
   return release;
 }
 
-/** release.jsonとハッシュが一致する成果物だけを展開する */
-export async function downloadFiles({ repository }: Source, { id, version, bundle: { sha256: expected } }: Release) {
-  const bundle = await get(`${repository}/releases/download/${id}@${version}/bundle.tar.gz`);
-  if ((await sha256(bundle)) !== expected) throw new NonRetryableError("bundle.tar.gzのハッシュが一致しません");
+/** 調べた版とハッシュが一致する成果物だけを展開する。調べた後に新しい版が出ていたら中断し、次の実行に任せる */
+export async function downloadFiles(source: Source, { bundle: { sha256: expected } }: Release) {
+  const bundle = await get(assetPath(source, "tar.gz"));
+  if ((await sha256(bundle)) !== expected) throw new NonRetryableError("成果物のハッシュが一致しません");
   const tar = await new Response(new Blob([bundle]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   return readTar(new Uint8Array(tar));
 }

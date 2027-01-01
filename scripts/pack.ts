@@ -1,5 +1,5 @@
 /**
- * ビルド済みのupdaterを、updater loaderが配置する成果物(bundle.tar.gzとrelease.json)にまとめる。
+ * ビルド済みのupdaterを、updater loaderが配置する成果物(<ID>.tar.gzと<ID>.json)にまとめる。
  * updater loaderは自動で入れ替えないので、成果物には含めない
  *
  * Usage: node scripts/pack.ts <出力先>
@@ -38,11 +38,11 @@ try {
       // 配置したときの設定を引き継ぐ。ここに足すと、配置済みの利用者には自動で入らなくなる
       bindings: ["ACCOUNT_ID", "TARGETS", "SELF", "CAN_INSTALL", "UPDATE", "KV"].map((binding) => ({ type: "inherit", name: binding })),
     },
-    bundle: { file: "bundle.tar.gz", size: bundle.length, sha256: createHash("sha256").update(bundle).digest("hex") },
+    bundle: { size: bundle.length, sha256: createHash("sha256").update(bundle).digest("hex") },
   };
   mkdirSync(outDir, { recursive: true });
-  writeFileSync(join(outDir, "bundle.tar.gz"), bundle);
-  writeFileSync(join(outDir, "release.json"), `${JSON.stringify(release, null, 2)}\n`);
+  writeFileSync(join(outDir, `${name}.tar.gz`), bundle);
+  writeFileSync(join(outDir, `${name}.json`), `${JSON.stringify(release, null, 2)}\n`);
   console.log(JSON.stringify(release, null, 2));
 } finally {
   rmSync(staging, { recursive: true });

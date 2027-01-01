@@ -34,8 +34,8 @@ export async function fakeCloudflare({ release = {}, bundle = env.BUNDLE, instal
     ...release,
   });
   const files: Record<string, BodyInit> = {
-    "release.json": payload,
-    "bundle.tar.gz": bytes(bundle),
+    "someone/app/releases/latest/download/app.json": payload,
+    "someone/app/releases/latest/download/app.tar.gz": bytes(bundle),
   };
 
   const workers = new Map<string, Worker>();
@@ -101,7 +101,7 @@ export async function fakeCloudflare({ release = {}, bundle = env.BUNDLE, instal
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input, init);
     const { hostname, pathname } = new URL(request.url);
-    if (hostname === "github.com") return new Response(files[pathname.split("/").at(-1)!]);
+    if (hostname === "github.com") return new Response(files[pathname.slice(1)], { status: files[pathname.slice(1)] ? 200 : 404 });
     if (hostname === "api.cloudflare.com") {
       const json = request.headers.get("Content-Type")?.includes("json");
       const body = json ? await request.json() : request.method === "POST" ? await request.formData() : undefined;

@@ -42,7 +42,7 @@ jobs:
           path: release
       # 配置済みのupdater loaderは、Latestの付いたReleaseを見て新しい版があるか判断する
       - run: |
-          tag=$(jq -r '"\(.id)@\(.version)"' release/release.json)
+          tag=$(jq -r '"\(.id)@\(.version)"' release/hiyocord-updater.json)
           gh release create "$tag" release/* --title "$tag" --target "$GITHUB_SHA" --generate-notes --latest
         env:
           GH_TOKEN: ${{ github.token }}

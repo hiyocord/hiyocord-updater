@@ -20,11 +20,11 @@ export type ServiceTarget = PublicTarget & { servicePublicKey: string };
 export interface Source {
   /** 成果物のID */
   id: string;
-  /** GitHubのリポジトリ。「所有者/名前」。Latestと付いたReleaseを使う */
+  /** GitHubのリポジトリ。「所有者/名前」 */
   repository: string;
 }
 
-/** 成果物に付けるrelease.json */
+/** 成果物に付ける「<ID>.json」 */
 export interface Release {
   schema_version: 1;
   id: string;
