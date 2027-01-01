@@ -62,12 +62,24 @@ function getTitle(result: Result | undefined) {
   return result.type === "done" ? "完了しました" : "失敗しました";
 }
 
-function Done({ kind, nexusUrl, warning }: Extract<Result, { type: "done" }>) {
+function Done({ kind, nexusUrl, warning, fallbackUrl, domainError }: Extract<Result, { type: "done" }>) {
   return (
     <>
       {warning && (
         <p className="message message-error" role="alert">
           {warning}。次回の定期実行時に再試行します。
+        </p>
+      )}
+      {domainError && (
+        <p className="message message-error" role="alert">
+          nexusのデプロイは完了しましたが、独自ドメインを割り当てられませんでした: {domainError}
+          。Cloudflareの画面で、nexusのWorkerの「Settings」→「Domains & Routes」から割り当ててください。
+        </p>
+      )}
+      {fallbackUrl && (
+        <p className="message">
+          独自ドメインは、証明書が発行されるまで数分間つながらないことがあります。Discordの設定を保存できない場合は、しばらく待ってからやり直してください。
+          <a href={fallbackUrl}>{fallbackUrl}</a> も引き続き使えます。
         </p>
       )}
       {kind === "install" && (

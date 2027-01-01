@@ -1,6 +1,8 @@
 /** nexusとサービスを更新し、サービスを追加するWorkflow */
 import { WorkerEntrypoint, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { messageOf } from "hiyocord-shared/cloudflare";
+import { attachDomain, detachDomain, listHostnames } from "hiyocord-shared/domains";
+import { isHostname } from "hiyocord-shared/hostname";
 import type { Permission, PublicTarget, UpdateParams, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY, recorded, stepErrorOf } from "hiyocord-shared/update";
 import { lock } from "./lock.ts";
@@ -58,6 +60,34 @@ export class Requests extends WorkerEntrypoint<UpdaterEnv> {
   async configure(name: string, key: string, consented?: Permission[]) {
     checkValuesKey(name, key);
     return start(this.env, { type: "configure", name, key, consented });
+  }
+
+  /** サービスに割り当てた独自ドメインの一覧 */
+  async getDomains(name: string) {
+    await this.checkService(name);
+    return listHostnames(this.env, name);
+  }
+
+  /**
+   * サービスに独自ドメインを割り当てる。サービスのバージョンは変わらないため、すぐに終わる
+   * @returns 割り当てられなかった場合は、画面に表示する理由
+   */
+  async addDomain(name: string, hostname: string) {
+    if (!isHostname(hostname)) {
+      return { error: "独自ドメインが正しくありません" };
+    }
+    await this.checkService(name);
+    return withError(() => attachDomain(this.env, name, hostname));
+  }
+
+  async removeDomain(name: string, hostname: string) {
+    await this.checkService(name);
+    return withError(() => detachDomain(this.env, name, hostname));
+  }
+
+  /** サービス以外のWorkerは操作させない */
+  private async checkService(name: string) {
+    await readService(this.env, JSON.parse(this.env.NEXUS), name);
   }
 }
 
@@ -155,6 +185,15 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
     for (const name of services) {
       await step.do(`start-${name}`, RETRY, () => start(this.env, { type: "service", name }));
     }
+  }
+}
+
+async function withError(callback: () => Promise<void>): Promise<{ error?: string }> {
+  try {
+    await callback();
+    return {};
+  } catch (e) {
+    return { error: messageOf(e) };
   }
 }
 
