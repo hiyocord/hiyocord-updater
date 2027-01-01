@@ -1,5 +1,6 @@
 import { exports } from "cloudflare:workers";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
+import { createFakeGitHub } from "../../shared/test/fake-github.ts";
 import type { Requests } from "../src/index.ts";
 import { clearKv, env, fakeInternet, readResult, runUpdater, runWorkflow } from "./fake.ts";
 
@@ -51,7 +52,7 @@ test("成果物のマニフェストを、利用者ごとの値に置き換え�
   ]);
 });
 
-test("マニフェストを登録できなければ、新しい版に切り替えない", async () => {
+test("マニフェストを登録できなければ、前の版に戻す", async () => {
   await fakeInternet();
   await installService();
   const { cloudflare, fetch } = await fakeInternet({ release: { manifest: {} } });
@@ -80,13 +81,110 @@ test("定期実行で、nexusと追加したサービスを更新する", async 
   expect(await readResult(`status:${SERVICE}`)).toMatchObject({ ok: true, reason: "最新です" });
 });
 
-test("定期実行のとき、追加中のサービスがあれば、nexusを更新しない", async () => {
+test("定期実行で、残っている依頼とnexusの更新の両方を始める", async () => {
   await fakeInternet();
-  await env.KV.put("updater:request:svc:stuck", "{}");
-  await runNotify("updater:request:svc:stuck");
-  await env.KV.put("updater:request:svc:stuck", "{}");
+  await env.KV.put("updater:request:svc:left", "{}");
   await runUpdater();
-  expect(await readResult("status:nexus")).toBeNull();
+  expect(await readResult("install:svc")).toMatchObject({ ok: false });
+  expect(await readResult("status:nexus")).toMatchObject({ ok: true, version: "0.2.0" });
+});
+
+test("nexusの更新が終わるまで、サービスを追加しない", async () => {
+  const { cloudflare, fetch } = await fakeInternet();
+  const respond = fetch.getMockImplementation();
+  const upload = { isStarted: false, isBlocked: true };
+  fetch.mockImplementation(async (input, init) => {
+    if (String(input).includes("/scripts/nexus/versions")) {
+      upload.isStarted = true;
+      while (upload.isBlocked) {
+        await scheduler.wait(10);
+      }
+    }
+    return respond?.(input, init) ?? new Response();
+  });
+
+  const updating = await env.UPDATE.create({ params: { type: "nexus" } });
+  await vi.waitFor(() => expect(upload.isStarted).toBe(true));
+  expect((await installService())?.error).toMatch(/ほかの更新かサービスの追加が終わりませんでした/);
+  expect(cloudflare.workers.has(SERVICE)).toBe(false);
+
+  upload.isBlocked = false;
+  await vi.waitFor(async () => expect((await updating.status()).status).toBe("complete"), 20_000);
+  expect(await installService()).toMatchObject({ ok: true });
+  expect(cloudflare.latestVersion("nexus").tag).toBe("0.2.0");
+  const { id } = cloudflare.latestVersion("nexus");
+  expect(cloudflare.workers.get("nexus")?.deployments[0]).toEqual([{ version_id: id, percentage: 100 }]);
+}, 30_000);
+
+test("ロックを取った実行が異常終了しても、次の実行がロックを取れる", async () => {
+  const { fetch } = await fakeInternet();
+  const lock = env.LOCK.getByName("nexus");
+  let isStuck = false;
+  fetch.mockImplementation(async () => {
+    isStuck = true;
+    await scheduler.wait(60_000);
+    return new Response();
+  });
+  const stuck = await env.UPDATE.create({ params: { type: "nexus" } });
+  await vi.waitFor(() => expect(isStuck).toBe(true));
+  expect(await lock.acquire("next")).toBe(false);
+  await stuck.terminate();
+  expect(await lock.acquire("next")).toBe(true);
+});
+
+test("nexusにつなげなければ、作ったものと登録を消す", async () => {
+  const { cloudflare, manifests } = await fakeInternet({ release: { manifest: { name: "Service" } } });
+  cloudflare.failAlways("PATCH /workers/workers/nexus");
+  expect((await installService())?.error).toMatch(/PATCH.*\(作りかけのサービスは削除しました\)/);
+  expect(manifests).toEqual([]);
+  expect(cloudflare.workers.has(SERVICE)).toBe(false);
+});
+
+test("登録を取り消せなければ、そのことを知らせる", async () => {
+  const { cloudflare, fetch } = await fakeInternet({ release: { manifest: { name: "Service" } } });
+  cloudflare.failAlways("PATCH /workers/workers/nexus");
+  const respond = fetch.getMockImplementation();
+  fetch.mockImplementation(async (input, init) =>
+    String(input).endsWith("/discard")
+      ? new Response(null, { status: 404 })
+      : (respond?.(input, init) ?? new Response()),
+  );
+  expect((await installService())?.error).toMatch(/登録が残っていることがあります/);
+});
+
+test("追加の途中で新しい版が出ても、確かめた版を入れる", async () => {
+  const { cloudflare, fetch } = await fakeInternet();
+  const newer = await createFakeGitHub(env.SOURCE, {
+    bundle: env.BUNDLE,
+    release: { version: "0.3.0", inputs: [{ name: "ADDED" }] },
+  });
+  const respond = fetch.getMockImplementation();
+  fetch.mockImplementation(async (input, init) => {
+    const url = new URL(new Request(input, init).url);
+    const isCreated = cloudflare.workers.has(SERVICE);
+    return isCreated && url.pathname.endsWith("git-upload-pack")
+      ? newer(url)
+      : (respond?.(input, init) ?? new Response());
+  });
+  expect(await installService()).toMatchObject({ ok: true, version: "0.2.0" });
+});
+
+test.each([
+  [
+    "設定",
+    {
+      worker: {
+        main_module: "index.js",
+        compatibility_date: "2026-08-20",
+        bindings: [{ type: "kv_namespace", name: "HIYOCORD_SOURCE" }],
+      },
+    },
+  ],
+  ["入力", { inputs: [{ name: "NEXUS_URL" }] }],
+])("updaterが使う名前の%sがあるサービスは、追加しない", async (_name, release) => {
+  const { cloudflare } = await fakeInternet({ release });
+  expect((await installService())?.error).toMatch(/という名前は使えません/);
+  expect(cloudflare.writes).toEqual([]);
 });
 
 test("サービスが動かなければ、作ったものを消す", async () => {

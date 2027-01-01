@@ -1,4 +1,5 @@
 import { SELF } from "cloudflare:test";
+import type { Release } from "hiyocord-shared/types";
 import { beforeEach, describe, expect, test } from "vitest";
 import { clearKv, env, fakeInternet, readResult, runLoader, runUpdater } from "./fake.ts";
 
@@ -41,6 +42,24 @@ test("nexusから呼び出せるように、updaterをつなぐ", async () => {
   });
 });
 
+test("updaterをつなげなければ、更新は成功とし、警告を残す", async () => {
+  const { cloudflare } = await fakeInternet();
+  cloudflare.failAlways("PATCH /workers/workers/nexus");
+  expect(await updateNexus()).toMatchObject({
+    ok: true,
+    version: "0.2.0",
+    warning: expect.stringMatching(/まだサービスを追加できません: PATCH/),
+  });
+});
+
+test("updaterのDurable Objectを、新しい版にも引き継ぐ", async () => {
+  const exports = { NexusLock: { type: "durable-object", storage: "sqlite" } };
+  const worker = { main_module: "index.js", compatibility_date: "2026-08-20", bindings: [], exports };
+  const { cloudflare } = await fakeInternet({ release: { worker } });
+  await runLoader();
+  expect(cloudflare.latestVersion("nexus-updater").upload.exports).toEqual(exports);
+});
+
 test.each([
   ["503を返す", () => new Response(null, { status: 503 }), /503 を返した/],
   ["前の版が応答する", () => Response.json({ version_id: "v1" }), /前の版が応答した/],
@@ -51,11 +70,37 @@ test.each([
 });
 
 test.each([
-  ["ハッシュが違う", { bundle: { sha256: "0" } }, /ハッシュ/],
+  ["ハッシュが違う", { bundle: { sha256: "0".repeat(64) } }, /ハッシュ/],
+  ["別のサイトで動作を確かめる", { health_path: "//evil.example/health" }, /health_path/],
+  ["動作を確かめるURLが絶対URLの", { health_path: "https://evil.example/" }, /health_path/],
+  ["設定が足りない", { worker: {} as Release["worker"] }, /worker\.main_module/],
+  ["入力の名前が重複した", { inputs: [{ name: "KV" }] }, /KVが重複/],
   ["別の製品の", { id: "other" }, /対象と違う/],
   ["動作を確かめられない", { health_path: undefined }, /動作を確かめる方法がない/],
 ])("%s成果物は使わない", async (_name, release, message) => {
   const { cloudflare } = await fakeInternet({ release });
+  expect((await updateNexus())?.error).toMatch(message);
+  expect(cloudflare.writes).toEqual([]);
+});
+
+/** 1つのファイルだけの、ustar形式の成果物 */
+async function packTar(name: string, { size = 1, count = 1 } = {}) {
+  const header = new Uint8Array(512);
+  header.set(new TextEncoder().encode(name));
+  header.set(new TextEncoder().encode(size.toString(8).padStart(11, "0")), 124);
+  header.set(new TextEncoder().encode("0"), 156);
+  const entries = Array.from({ length: count }, () => [header, new Uint8Array(512)]).flat();
+  const gzip = new Blob(entries).stream().pipeThrough(new CompressionStream("gzip"));
+  return Buffer.from(await new Response(gzip).arrayBuffer()).toString("base64");
+}
+
+test.each([
+  ["ファイルが途中で切れた", ["worker/index.js", { size: 4096 }], /壊れています/],
+  ["ファイルが重複した", ["worker/index.js", { count: 2 }], /名前が正しくありません/],
+  ["親のディレクトリをたどる", ["worker/../index.js", {}], /名前が正しくありません/],
+] as const)("%s成果物は使わない", async (_name, [name, options], message) => {
+  const bundle = await packTar(name, options);
+  const { cloudflare } = await fakeInternet({ bundle });
   expect((await updateNexus())?.error).toMatch(message);
   expect(cloudflare.writes).toEqual([]);
 });

@@ -81,7 +81,7 @@ export const scriptPath = (account: Account, name: string) => `/accounts/${accou
 export const getVersion = (account: Account, name: string, version: string) =>
   api<WorkerVersion>(account, "GET", `${workersPath(account)}/${name}/versions/${version}`);
 
-/** 今配置されている版。切り替えの途中なら2つある */
+/** 今デプロイされているバージョン。切り替えの途中なら2つある */
 export async function getDeployedVersions(account: Account, name: string) {
   const { deployments } = await api<{ deployments: { versions: DeployedVersion[] }[] }>(
     account,

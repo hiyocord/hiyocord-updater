@@ -14,28 +14,47 @@ interface TestEnv extends UpdaterEnv, LoaderEnv {
 export const env = workerEnv as unknown as TestEnv;
 
 interface Options {
+  /** tar.gz形式の成果物(base64) */
+  bundle?: string;
   /** 配布中の成果物で、変えたい項目 */
   release?: Partial<Release>;
-  /** 配置済みのnexusとupdaterの版 */
+  /** デプロイ済みのnexusとupdaterのバージョン */
   installed?: string;
-  /** 新しい版の動作確認への応答 */
+  /** 新しいバージョンの動作確認への応答 */
   health?: (version: string) => Response;
 }
 
-/** updaterから外への通信を、すべて代わりのものにつなぐ */
+/** updaterから外への通信を、すべてモックにつなぐ */
 export async function fakeInternet(options: Options = {}) {
-  const { release, installed = "0.1.0", health = (version) => Response.json({ version_id: version }) } = options;
+  const {
+    bundle = env.BUNDLE,
+    release,
+    installed = "0.1.0",
+    health = (version) => Response.json({ version_id: version }),
+  } = options;
   const cloudflare = new FakeCloudflare();
   cloudflare.addWorker("nexus", installed);
   cloudflare.addWorker("nexus-updater", installed);
-  const github = await createFakeGitHub(env.SOURCE, { bundle: env.BUNDLE, release });
-  const manifests: unknown[] = [];
+  const github = await createFakeGitHub(env.SOURCE, { bundle, release });
+  const manifests: any[] = [];
+
+  const discardManifest = async (id: string) => {
+    if (!(await env.KV.get(`updater:discard:${id}`))) {
+      return new Response(null, { status: 403 });
+    }
+    manifests.splice(0, manifests.length, ...manifests.filter((it) => it.id !== id));
+    return new Response();
+  };
 
   const respondAsWorker = async (request: Request, { pathname }: URL) => {
     const override = request.headers.get("Cloudflare-Workers-Version-Overrides");
     const version = /"(.+)"/.exec(override ?? "")?.[1];
     if (version) {
       return pathname === "/" ? new Response("<html></html>\n") : health(version);
+    }
+    const discarded = /^\/api\/manifests\/(.+)\/discard$/.exec(pathname)?.[1];
+    if (discarded) {
+      return discardManifest(discarded);
     }
     switch (pathname) {
       case "/api/manifests":
@@ -92,6 +111,7 @@ interface Result {
   ok: boolean;
   version?: string;
   reason?: string;
+  warning?: string;
   error?: string;
 }
 

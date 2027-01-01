@@ -17,6 +17,7 @@ export default defineConfig({
           UPDATE: { name: "updater", className: "UpdateWorkflow" },
           LOAD: { name: "loader", className: "LoaderWorkflow" },
         },
+        durableObjects: { LOCK: { className: "NexusLock", useSQLite: true } },
         bindings: {
           ACCOUNT_ID: "account",
           UPDATE_TOKEN: "token",

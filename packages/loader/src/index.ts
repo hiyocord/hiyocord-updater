@@ -1,6 +1,6 @@
 /**
- * updater loader。最新のupdaterを配置するWorkflow。
- * 自分自身は自動更新できないので、機能を増やさない。updaterが壊れても、直した版が公開されれば復旧する
+ * updater loader。最新のupdaterをデプロイするWorkflow。
+ * 自分自身は自動更新できないので、機能を増やさない。updaterが壊れても、直したバージョンが公開されれば復旧する
  */
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import type { LoaderEnv, Step, Target, UpdateResult } from "hiyocord-shared/types";

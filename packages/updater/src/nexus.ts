@@ -40,8 +40,8 @@ export async function bindServices(env: UpdaterEnv, nexus: PublicTarget, service
 }
 
 /**
- * 設定を変えられる状態の、今の版を返す。
- * 設定の変更は最後にアップロードした版が元になるので、それが使われていなければ、変更すると別の版に切り替わってしまう
+ * 設定を変えられる状態の、今のバージョンを返す。
+ * 設定の変更は最後にアップロードしたバージョンが元になるので、それが使われていなければ、変更すると別のバージョンに切り替わってしまう
  */
 export async function getConfigurableVersion(env: UpdaterEnv, nexus: PublicTarget): Promise<WorkerVersion> {
   const [active, another] = await getDeployedVersions(env, nexus.name);
@@ -76,6 +76,21 @@ export async function registerManifest(nexus: PublicTarget, service: ServiceTarg
   });
   if (!response.ok) {
     throw new Error(`nexusに登録できません (${response.status})`);
+  }
+}
+
+/**
+ * 追加に失敗したサービスの登録を、承認待ちのものに限って取り消す。
+ * 誰でも呼べるURLなので、nexusは、KVに書ける相手からの依頼であることをキーの有無で確かめる
+ */
+export async function discardManifest(env: UpdaterEnv, nexus: PublicTarget, name: string) {
+  await env.KV.put(`updater:discard:${name}`, "1", { expirationTtl: 10 * 60 });
+  const response = await fetch(new URL(`/api/manifests/${name}/discard`, nexus.url), {
+    method: "POST",
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    throw new Error(`nexusへの登録を取り消せません (${response.status})`);
   }
 }
 

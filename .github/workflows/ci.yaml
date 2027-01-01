@@ -29,7 +29,7 @@ jobs:
           path: packages/updater/release
           if-no-files-found: error
 
-  # changesetがあれば、版を上げるPRを作る。マージされると、release-updaterが新しい版を配布する
+  # changesetがあれば、バージョンを上げるPRを作る。マージされると、release-updaterが新しいバージョンを配布する
   version:
     needs: check
     if: github.event_name == 'push'

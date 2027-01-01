@@ -17,13 +17,19 @@ if (!outDir) {
 }
 
 const { name, version } = JSON.parse(readFileSync("package.json", "utf8"));
-// 配置したときの設定を引き継ぐ。ここに出る設定を増やすと、配置済みの利用者には自動で入らなくなる
+// デプロイしたときの設定を引き継ぐ。ここに出る設定を増やすと、デプロイ済みの利用者には自動で入らなくなる
 const OUTPUT = ".cloudflare/output/v1/workers/default";
-const config: { compatibilityDate: string; compatibilityFlags: string[]; env: Record<string, { type: string }> } =
-  JSON.parse(readFileSync(join(OUTPUT, "worker.config.json"), "utf8"));
+const config: {
+  compatibilityDate: string;
+  compatibilityFlags: string[];
+  env: Record<string, { type: string }>;
+  exports: Record<string, { type: string }>;
+} = JSON.parse(readFileSync(join(OUTPUT, "worker.config.json"), "utf8"));
 const bindings = Object.entries(config.env)
   .filter(([, { type }]) => type !== "secret")
   .map(([name]) => ({ type: "inherit", name }));
+// Workflowは、デプロイするときに別のAPIで登録する
+const exports = Object.fromEntries(Object.entries(config.exports).filter(([, { type }]) => type === "durable-object"));
 
 const staging = mkdtempSync(join(tmpdir(), "release-"));
 try {
@@ -56,6 +62,7 @@ try {
       compatibility_date: config.compatibilityDate,
       compatibility_flags: config.compatibilityFlags,
       bindings,
+      exports,
     },
     bundle: { size: bundle.length, sha256: createHash("sha256").update(bundle).digest("hex") },
   };

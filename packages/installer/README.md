@@ -1,17 +1,17 @@
 # hiyocord-installer
 
-画面に入力した値で、利用者のCloudflareにhiyocordを配置するWebアプリです。
+画面に入力した値で、利用者のCloudflareにhiyocordをデプロイするWebアプリです。
 
 | 画面 | できること |
 | --- | --- |
-| 配置する | KV、nexus、updater、updater loaderを作る。nexusの本体はupdaterが取り込む。失敗したら、作ったものを消す |
-| 自動更新を直す | 配置済みのnexusに、updater、updater loader、トークンを入れ直す。nexusの設定とデータは変えない |
+| 新しく配置する | KV、nexus、updater、updater loaderを作る。nexusの本体はupdaterが取り込む。失敗したら、作ったものを消し、消せなかったものを画面に表示する |
+| 自動更新を直す | デプロイ済みのnexusに、updater、updater loader、トークンを入れ直す。同じ名前でもhiyocordのものではないWorkerがあれば、何も変えずに中断する。nexusのKVと設定した値は引き継ぐが、新しいバージョンがあればnexusも更新し、updaterへのservice bindingがなければ足す |
 
 ## 値の扱い
 
-- ログインで得た権限は保存せず、最後に失効させます。
-- 入力は、ログインから戻るまでブラウザのCookie(HttpOnly、最長10分)に置きます。installerには保存しません。
-- nexusの署名鍵と `JWT_SECRET` は配置するときに作り、利用者のWorkerのSecretにだけ保存します。
+- ログインで得た権限は保存せず、処理の終わりに失効させます。失効に失敗したら、画面に表示します。
+- 入力は、ログインから戻るまでブラウザのCookie(HttpOnly、最長10分)に置きます。installerには保存しません。Cookieの値は暗号化していません。
+- nexusの署名鍵と `JWT_SECRET` はデプロイするときに作り、利用者のWorkerのSecretにだけ保存します。
 
 ## 公開する
 自分のCloudflareでinstallerを公開するときの手順です。
@@ -28,4 +28,4 @@
    | `INSTALLER_DOMAIN` | 独自ドメイン。省略すると `workers.dev` で公開する |
 3. ほかの人にも使ってもらう場合は、OAuthアプリをpublicにする。ロゴと、[client URLのドメインの所有確認](https://developers.cloudflare.com/fundamentals/oauth/create-an-oauth-client/)が必要。**publicにすると元に戻せない。**
 
-GitHub Actionsでは、`master` へのマージで配置します。上の環境変数はVariablesに、`CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` はSecretsに登録します。トークンには、`INSTALLER_DOMAIN` をWorkerにつなぐ権限も必要です。
+GitHub Actionsでは、`master` へのマージでデプロイします。上の環境変数はVariablesに、`CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` はSecretsに登録します。トークンには、`INSTALLER_DOMAIN` をWorkerにつなぐ権限も必要です。

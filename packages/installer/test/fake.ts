@@ -12,7 +12,7 @@ const env = workerEnv as unknown as { OAUTH_CLIENT_ID: string; BUNDLE: string };
 
 export const ORIGIN = "https://installer.example";
 
-/** installerから外への通信を、すべて代わりのものにつなぐ */
+/** installerから外への通信を、すべてモックにつなぐ */
 interface Options {
   accounts?: string[];
   /** 何回目の確認で、nexusのURLが応答するか */
@@ -71,7 +71,7 @@ export async function post(path: string, body: object, { cookie = "", origin = O
     signal,
   });
   const response = await app.fetch(request, env, createExecutionContext());
-  // 配置が終わると、応答も終わる
+  // デプロイが終わると、応答も終わる
   const text = new TextDecoder().decode(await response.arrayBuffer());
   return { response, text };
 }
@@ -84,7 +84,7 @@ export async function login(body: object) {
   return { cookie, body: { code: "code", state } };
 }
 
-/** フォームを送り、ログインして、配置が終わるまで進める */
+/** フォームを送り、ログインして、デプロイが終わるまで進める */
 export async function setup(kind: string, values: object, signal?: AbortSignal) {
   const { cookie, body } = await login({ kind, values });
   const { response, text } = await post("/api/setup", body, { cookie, signal });

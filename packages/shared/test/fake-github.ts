@@ -1,4 +1,4 @@
-/** テスト用の、GitHub Releasesの代わり */
+/** テスト用の、GitHub Releasesのモック */
 import type { Release, Source } from "../src/types.ts";
 
 interface Options {
@@ -28,7 +28,7 @@ export async function createFakeGitHub({ id, repository }: Source, { bundle, rel
     ...release,
   };
 
-  // 古い版とプレリリースは、選ばれないはず
+  // 古いバージョンとプレリリースは、選ばれないはず
   const tags = ["0.0.9", version, "99.0.0-beta.1"].map((it) => pktLine(`${"0".repeat(40)} refs/tags/${id}@${it}\n`));
   const download = `/${repository}/releases/download/${id}@${version}`;
   const files: Record<string, BodyInit> = {

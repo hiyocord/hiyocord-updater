@@ -53,7 +53,7 @@ app.post("/api/login", async (c) => {
   return c.json({ url: authorizeUrl(client, login.state, login.verifier) });
 });
 
-/** ログインから戻った後、配置しながら進み具合を送る */
+/** ログインから戻った後、デプロイしながら進み具合を送る */
 app.post("/api/setup", async (c) => {
   const { code, state } = await c.req.json<{ code: string; state: string }>();
   const login = takeLogin(c);
@@ -88,8 +88,8 @@ async function runSetup(
     const account = { ACCOUNT_ID: await findAccountId(token), UPDATE_TOKEN: token };
     const log = (message: string) => send({ type: "progress", message });
     const options = { account, name, log, signal };
-    const nexusUrl = kind === "install" ? await install(options, secrets) : await repair(options);
-    result = { type: "done", kind, nexusUrl };
+    const setup = kind === "install" ? await install(options, secrets) : await repair(options);
+    result = { type: "done", kind, ...setup };
   } catch (e) {
     result = { type: "failed", message: messageOf(e) };
   }

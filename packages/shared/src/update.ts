@@ -1,4 +1,4 @@
-/** Workerを新しい版に入れ替える。updaterとupdater loaderが使う */
+/** Workerを新しいバージョンに入れ替える。updaterとupdater loaderが使う */
 import type { WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { api, getActiveVersion, messageOf, scriptPath } from "./cloudflare.ts";
@@ -14,22 +14,16 @@ export const RETRY: WorkflowStepConfig = {
 
 const HOUR = 60 * 60 * 1000;
 
-/** 新しい版がなければ、入れない理由(skipped)を返す */
-type Found = { skipped: string; installed?: string } | { skipped?: undefined; release: Release; current: string };
+/** 新しいバージョンがなければ、入れない理由(skipped)を返す */
+export type Found =
+  { skipped: string; installed?: string } | { skipped?: undefined; release: Release; current: string };
 
-interface FindOptions {
-  /** 利用者が頼んだときは、自動更新を止める設定や遅らせる設定に従わない */
-  isRequested?: boolean;
-}
-
-export async function findUpdate(env: Env, target: Target, { isRequested }: FindOptions = {}): Promise<Found> {
+export async function findUpdate(env: Env, target: Target): Promise<Found> {
   const release = await downloadRelease(target);
   const current = await getActiveVersion(env, target.name);
   const installed = current.annotations?.["workers/tag"];
   let skipped = installed ? reasonToSkip(installed, release.version) : undefined;
-  if (!skipped && !isRequested) {
-    skipped = await reasonToWait(env, target, release);
-  }
+  skipped ??= await reasonToWait(env, target, release);
   if (skipped) {
     return { installed, skipped };
   }
@@ -76,9 +70,9 @@ async function readSettings(env: Env) {
 }
 
 /**
- * 新しい版をアップロードする。配置はまだしない
+ * 新しいバージョンをアップロードする。デプロイはまだしない
  * @param assetsToken 先に送った静的ファイルを使うためのトークン
- * @returns 版のID
+ * @returns バージョンのID
  */
 export async function uploadVersion(account: Account, target: Target, release: Release, assetsToken?: string) {
   const { worker } = release;
@@ -98,13 +92,15 @@ export async function uploadVersion(account: Account, target: Target, release: R
     main_module: worker.main_module,
     compatibility_date: worker.compatibility_date,
     compatibility_flags: worker.compatibility_flags,
-    // KVのIDなど、利用者ごとに違う値は今の版から引き継ぐ
+    // KVのIDなど、利用者ごとに違う値は今のバージョンから引き継ぐ
     bindings: [
       ...worker.bindings.map(({ type, name }) => ({ type: type === "version_metadata" ? type : "inherit", name })),
       ...(target.inherit ?? []).map((name) => ({ type: "inherit", name })),
     ],
     keep_bindings: ["secret_text", "secret_key", "service"],
     annotations: { "workers/tag": release.version },
+    // 省くと、今あるDurable Objectが要らなくなったとみなされる
+    ...(worker.exports && { exports: worker.exports }),
     ...(assetsToken && { assets: { jwt: assetsToken, config: worker.assets } }),
   };
   form.set("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
@@ -113,13 +109,16 @@ export async function uploadVersion(account: Account, target: Target, release: R
   return id;
 }
 
-/** @param versions 版のIDと、割り当てる割合 */
+/** @param versions バージョンのIDと、割り当てる割合 */
 export async function deploy(account: Account, target: Target, versions: Record<string, number>) {
   await api(account, "POST", `${scriptPath(account, target.name)}/deployments`, {
     strategy: "percentage",
     versions: Object.entries(versions).map(([version_id, percentage]) => ({ version_id, percentage })),
   });
 }
+
+/** ステップの外に出たエラーの文には、Workflowsが種類の名前を付ける */
+export const stepErrorOf = (error: unknown) => messageOf(error).replace(/^(\w*Error: )+/, "");
 
 /** 実行した結果を、nexusの画面で見られるようにKVに残す */
 export async function recorded<T extends object>(
@@ -137,8 +136,7 @@ export async function recorded<T extends object>(
     await step.do("record", RETRY, () => write({ ok: true, ...result }));
     return result;
   } catch (e) {
-    // ステップの外に出たエラーの文には、Workflowsが種類の名前を付ける
-    const error = messageOf(e).replace(/^(\w*Error: )+/, "");
+    const error = stepErrorOf(e);
     await step.do("record-error", RETRY, () => write({ ok: false, error }));
     throw e;
   }

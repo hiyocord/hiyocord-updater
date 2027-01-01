@@ -50,7 +50,7 @@ export function Progress() {
           </a>
         </>
       )}
-      {result?.type === "done" && <Done kind={result.kind} nexusUrl={result.nexusUrl} />}
+      {result?.type === "done" && <Done {...result} />}
     </section>
   );
 }
@@ -62,9 +62,14 @@ function getTitle(result: Result | undefined) {
   return result.type === "done" ? "完了しました" : "失敗しました";
 }
 
-function Done({ kind, nexusUrl }: { kind: string; nexusUrl: string }) {
+function Done({ kind, nexusUrl, warning }: Extract<Result, { type: "done" }>) {
   return (
     <>
+      {warning && (
+        <p className="message message-error" role="alert">
+          {warning}。1日1回の自動更新のときに、もう一度つなぎます。
+        </p>
+      )}
       {kind === "install" && (
         <>
           <p>最後に、Discord Developer Portalで次の2つを設定してください。</p>

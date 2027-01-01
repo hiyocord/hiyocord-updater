@@ -1,9 +1,9 @@
-/** 新しい版の動作を確かめてから切り替える */
+/** 新しいバージョンの動作を確かめてから切り替える */
 import { NonRetryableError } from "cloudflare:workflows";
-import { api, messageOf, scriptPath } from "hiyocord-shared/cloudflare";
+import { api, getActiveVersion, messageOf, scriptPath } from "hiyocord-shared/cloudflare";
 import { downloadFiles, sha256 } from "hiyocord-shared/github";
 import type { PublicTarget, Release, Step, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
-import { deploy, findUpdate, RETRY, uploadVersion } from "hiyocord-shared/update";
+import { deploy, type Found, findUpdate, RETRY, uploadVersion } from "hiyocord-shared/update";
 
 const MAX_HEALTH_CHECKS = 5;
 
@@ -27,9 +27,10 @@ interface Assets {
 }
 
 interface UpdateOptions {
-  isRequested?: boolean;
-  /** 切り替える直前の処理。失敗したら前の版に戻す */
-  beforePromote?: (release: Release) => Promise<void>;
+  /** 確認済みの成果物。省略すると、配布中の最新のものを探す */
+  release?: Release;
+  /** 切り替えた直後の処理。失敗したら前のバージョンに戻す */
+  afterPromote?: (release: Release) => Promise<void>;
 }
 
 /**
@@ -39,9 +40,14 @@ export async function update(
   env: UpdaterEnv,
   target: PublicTarget,
   step: Step,
-  { isRequested, beforePromote }: UpdateOptions = {},
+  { release: requested, afterPromote }: UpdateOptions = {},
 ): Promise<UpdateResult> {
-  const found = await step.do("check", RETRY, () => findUpdate(env, target, { isRequested }));
+  const found = await step.do("check", RETRY, async (): Promise<Found> => {
+    if (requested) {
+      return { release: requested, current: (await getActiveVersion(env, target.name)).id };
+    }
+    return findUpdate(env, target);
+  });
   if (found.skipped !== undefined) {
     return { updated: false, version: found.installed, reason: found.skipped };
   }
@@ -56,11 +62,11 @@ export async function update(
   }
   const version = await step.do("code", RETRY, () => uploadVersion(env, target, release, assets?.token));
   try {
-    // 0%で配置すると、利用者には前の版が応答したまま、新しい版だけを指定して呼び出せる
+    // 0%でデプロイすると、利用者には前のバージョンが応答したまま、新しいバージョンだけを指定して呼び出せる
     await step.do("stage", RETRY, () => deploy(env, target, { [current]: 100, [version]: 0 }));
     await waitUntilHealthy(step, { url: target.url, name: target.name, path: release.health_path, version, assets });
-    await beforePromote?.(release);
     await step.do("promote", RETRY, () => deploy(env, target, { [version]: 100 }));
+    await afterPromote?.(release);
   } catch (e) {
     await step.do("restore", RETRY, () => deploy(env, target, { [current]: 100 }));
     throw new NonRetryableError(`${messageOf(e)}(前の版に戻しました)`);
@@ -79,7 +85,7 @@ interface HealthCheck {
 async function waitUntilHealthy(step: Step, check: HealthCheck) {
   let problem: string | null = null;
   for (let i = 1; i <= MAX_HEALTH_CHECKS; i++) {
-    // 配置が行き渡るまでは、前の版が応答することがある
+    // デプロイが行き渡るまでは、前のバージョンが応答することがある
     await step.sleep(`health-wait-${i}`, "3 seconds");
     problem = await step.do(`health-${i}`, RETRY, () => findProblem(check).catch(messageOf));
     if (!problem) {
@@ -116,7 +122,7 @@ async function findProblem({ url, name, path, version, assets }: HealthCheck) {
   return null;
 }
 
-/** 静的ファイルを送る。今の版と同じファイルは、Cloudflareが省いてくれる */
+/** 静的ファイルを送る。今のバージョンと同じファイルは、Cloudflareが省いてくれる */
 async function uploadAssets(env: UpdaterEnv, target: PublicTarget, release: Release): Promise<Assets> {
   const files = await downloadFiles(target, release);
   const index = files.get("assets/index.html");
@@ -159,7 +165,7 @@ async function uploadAssets(env: UpdaterEnv, target: PublicTarget, release: Rele
     }
     const path = `/accounts/${env.ACCOUNT_ID}/workers/assets/upload?base64=true`;
     const uploaded = await api<{ jwt?: string } | null>(env, "POST", path, form, session.jwt);
-    // 最後のファイルを送ると、配置に使うトークンが返る
+    // 最後のファイルを送ると、デプロイに使うトークンが返る
     token = uploaded?.jwt ?? token;
   }
   return { token, index: await sha256(index) };

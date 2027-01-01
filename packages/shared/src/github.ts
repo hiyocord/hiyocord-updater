@@ -1,37 +1,39 @@
 /** GitHub Releasesから成果物を取得する */
 import { NonRetryableError } from "cloudflare:workflows";
+import { parseRelease } from "./release.ts";
 import type { Release, Source } from "./types.ts";
 
 const TAR_BLOCK = 512;
+const MB = 1024 * 1024;
+// Workerのメモリ(128MB)に収める
+const MAX_TEXT_SIZE = 1 * MB;
+const MAX_BUNDLE_SIZE = 20 * MB;
+const MAX_UNPACKED_SIZE = 50 * MB;
 
 type Files = Map<string, Uint8Array<ArrayBuffer>>;
 
 export async function downloadRelease(source: Source): Promise<Release> {
   const version = await findLatestVersion(source);
-  const json = await get(assetPath(source, version, "release.json"));
-  const release: Release = JSON.parse(new TextDecoder().decode(json));
-  if (release.schema_version !== 1 || release.id !== source.id || release.version !== version) {
-    throw new NonRetryableError("対象と違う成果物です");
-  }
-  return release;
+  const json = await get(assetPath(source, version, "release.json"), MAX_TEXT_SIZE);
+  return parseRelease(new TextDecoder().decode(json), source, version);
 }
 
 export async function downloadFiles(source: Source, release: Release): Promise<Files> {
-  const bundle = await get(assetPath(source, release.version, "bundle.tar.gz"));
+  const bundle = await get(assetPath(source, release.version, "bundle.tar.gz"), MAX_BUNDLE_SIZE);
   if ((await sha256(bundle)) !== release.bundle.sha256) {
     throw new NonRetryableError("成果物のハッシュが一致しません");
   }
   const tar = new Blob([bundle]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return readTar(new Uint8Array(await new Response(tar).arrayBuffer()));
+  return readTar(await readAll(tar, MAX_UNPACKED_SIZE));
 }
 
 /**
- * 「<ID>@<版>」というタグから、最も大きい正式版を選ぶ。
+ * 「<ID>@<バージョン>」というタグから、最も新しい安定版を選ぶ。
  * GitHubのAPIは、同じIPアドレスを使うほかのWorkerと回数の制限を分け合うので、Gitのプロトコルを使う
  * @see https://git-scm.com/docs/protocol-v2#_ls_refs
  */
 async function findLatestVersion({ id, repository }: Source) {
-  const refs = await get(`${repository}.git/git-upload-pack`, {
+  const refs = await get(`${repository}.git/git-upload-pack`, MAX_TEXT_SIZE, {
     method: "POST",
     headers: { "Content-Type": "application/x-git-upload-pack-request", "Git-Protocol": "version=2" },
     body: `${pktLine("command=ls-refs\n")}0001${pktLine(`ref-prefix refs/tags/${id}@\n`)}0000`,
@@ -66,12 +68,28 @@ export function compareVersions(a: string, b: string) {
 const assetPath = ({ id, repository }: Source, version: string, file: string) =>
   `${repository}/releases/download/${id}@${version}/${file}`;
 
-async function get(path: string, init?: RequestInit) {
+async function get(path: string, maxSize: number, init?: RequestInit) {
   const response = await fetch(`https://github.com/${path}`, { ...init, signal: AbortSignal.timeout(30_000) });
   if (!response.ok) {
     throw new Error(`${path.split("/").at(-1)}を取得できません (${response.status})`);
   }
-  return new Uint8Array(await response.arrayBuffer());
+  return response.body ? readAll(response.body, maxSize) : new Uint8Array();
+}
+
+/** 大きすぎるデータは、最後まで読まずにやめる */
+async function readAll(stream: ReadableStream<Uint8Array<ArrayBuffer>>, maxSize: number) {
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  const reader = stream.getReader();
+  for (let it = await reader.read(); !it.done; it = await reader.read()) {
+    size += it.value.length;
+    if (size > maxSize) {
+      await reader.cancel();
+      throw new NonRetryableError(`成果物が大きすぎます(上限は${maxSize / MB}MB)`);
+    }
+    chunks.push(it.value);
+  }
+  return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
 
 /** ustar形式のファイルを読む */
@@ -93,7 +111,13 @@ function readTar(tar: Uint8Array<ArrayBuffer>): Files {
     }
 
     const start = offset + TAR_BLOCK;
+    if (!(size >= 0) || start + size > tar.length) {
+      throw new NonRetryableError(`成果物が壊れています: ${path}`);
+    }
     if (!isDirectory) {
+      if (files.has(path) || path.split("/").some((it) => it === "" || it === "." || it === "..")) {
+        throw new NonRetryableError(`成果物のファイルの名前が正しくありません: ${path}`);
+      }
       files.set(path, tar.subarray(start, start + size));
     }
     offset = start + Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;

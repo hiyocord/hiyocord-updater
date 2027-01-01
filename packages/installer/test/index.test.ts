@@ -50,12 +50,18 @@ describe("配置する", () => {
     ]);
   });
 
-  test("秘密の値を画面に出さず、ログインの権限を手放す", async () => {
+  test("秘密の値を画面に出さず、ログインで得た権限を失効させる", async () => {
     const { cloudflare, login } = await fakeInternet();
     const { text } = await setup("install", VALUES);
     expect(text).not.toMatch(/client-secret-value|b{60}|oauth-secret|secret-of-/);
     expect(JSON.stringify(cloudflare.settings("nexus-updater"))).not.toMatch(/client-secret-value|b{60}|oauth-secret/);
     expect(login.isActive).toBe(false);
+  });
+
+  test("updaterの警告を伝える", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.instances = [{ status: "complete", output: { updated: true, version: "0.4.1", warning: "注意" } }];
+    expect((await setup("install", VALUES)).result).toMatchObject({ type: "done", warning: "注意" });
   });
 
   test("作った直後のWorkerが見つからなければ、やり直す", async () => {
@@ -74,7 +80,7 @@ describe("配置する", () => {
     expect(login.isActive).toBe(false);
   });
 
-  test("利用者が画面を閉じたら、作ったものを消して、ログインの権限を手放す", async () => {
+  test("利用者が画面を閉じたら、作ったものを消して、ログインで得た権限を失効させる", async () => {
     const { cloudflare, login } = await fakeInternet();
     const controller = new AbortController();
     const addWorker = cloudflare.addWorker.bind(cloudflare);
@@ -104,7 +110,7 @@ describe("配置する", () => {
     cloudflare.failAlways("DELETE /tokens/");
     const { text } = await setup("install", VALUES);
     expect(text).toContain("消せませんでした");
-    expect(text).not.toContain("片付けました");
+    expect(text).not.toContain("削除しました");
   });
 
   test("時間内に終わらなくても、外部通信の回数は無料プランの上限に収まる", async () => {
@@ -139,14 +145,20 @@ describe("自動更新を直す", () => {
   test("updaterだけを入れ直し、古いトークンを消す", async () => {
     const { cloudflare } = await fakeInternet();
     cloudflare.addWorker("nexus", "0.4.1", NEXUS_BINDINGS);
+    const grant = (...names: string[]) => [{ permission_groups: names.map((id) => ({ id })) }];
     cloudflare.tokens = [
-      { id: "old", name: "nexus-updater" },
-      { id: "unrelated", name: "other" },
+      { id: "old", name: "nexus-updater", policies: grant("Workers Admin", "Workers KV Storage Write") },
+      { id: "old-loader", name: "nexus-updater-loader", policies: grant("Individual Workers Editor") },
+      { id: "same-name", name: "nexus-updater", policies: grant("DNS Write") },
+      { id: "unrelated", name: "other", policies: grant("Workers Admin") },
     ];
-    expect((await setup("repair", { name: "nexus" })).result?.type).toBe("done");
+    const { text, result } = await setup("repair", { name: "nexus" });
+    expect(result?.type).toBe("done");
+    expect(text).toContain("権限の違うトークンは残しました");
     expect(cloudflare.workers.get("nexus")?.versions).toHaveLength(1);
     expect(cloudflare.settings("nexus-updater").KV).toBe("existing-kv");
     expect(cloudflare.tokens.map((it) => it.id)).toEqual([
+      "same-name",
       "unrelated",
       "token-nexus-updater",
       "token-nexus-updater-loader",
@@ -155,7 +167,8 @@ describe("自動更新を直す", () => {
 
   test("nexusの独自ドメインを引き継ぐ", async () => {
     const { cloudflare } = await fakeInternet();
-    const nexus = { type: "plain_text", name: "NEXUS", text: JSON.stringify({ url: "https://bot.example" }) };
+    const text = JSON.stringify({ name: "nexus", url: "https://bot.example" });
+    const nexus = { type: "plain_text", name: "NEXUS", text };
     cloudflare.addWorker("nexus", "0.4.1", NEXUS_BINDINGS);
     cloudflare.addWorker("nexus-updater", "0.1.0", [nexus]);
     expect((await setup("repair", { name: "nexus" })).result).toMatchObject({ nexusUrl: "https://bot.example" });
@@ -168,6 +181,24 @@ describe("自動更新を直す", () => {
     cloudflare.instances = [{ status: "errored", error: { message: "失敗" } }];
     expect((await setup("repair", { name: "nexus" })).result?.type).toBe("failed");
     expect([...cloudflare.workers.keys()]).toEqual(["nexus", "nexus-updater", "nexus-updater-loader"]);
+  });
+
+  test.each(["nexus-updater", "nexus-updater-loader"])("%sが別の用途のWorkerなら、何も変えない", async (name) => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.addWorker("nexus", "0.4.1", NEXUS_BINDINGS);
+    cloudflare.addWorker(name, "1.0.0");
+    const { result } = await setup("repair", { name: "nexus" });
+    expect(result).toMatchObject({ message: expect.stringContaining("hiyocordのものではないWorker") });
+    expect(cloudflare.writes).toEqual([]);
+  });
+
+  test("コードを入れる前に失敗したWorkerも、タグで見分けて入れ直す", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.addWorker("nexus", "0.4.1", NEXUS_BINDINGS);
+    cloudflare.failOnce("POST /tokens");
+    expect((await setup("repair", { name: "nexus" })).result?.type).toBe("failed");
+    expect(cloudflare.workers.get("nexus-updater")?.versions).toEqual([]);
+    expect((await setup("repair", { name: "nexus" })).result?.type).toBe("done");
   });
 
   test("nexusでないWorkerには、何もしない", async () => {

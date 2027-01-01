@@ -1,12 +1,15 @@
 /** nexusとサービスを更新し、サービスを追加するWorkflow */
 import { WorkerEntrypoint, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { messageOf } from "hiyocord-shared/cloudflare";
-import type { PublicTarget, UpdateParams, UpdaterEnv } from "hiyocord-shared/types";
-import { RETRY, recorded } from "hiyocord-shared/update";
+import type { PublicTarget, UpdateParams, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
+import { RETRY, recorded, stepErrorOf } from "hiyocord-shared/update";
+import { lockNexus } from "./lock.ts";
 import { bindServices, findServices } from "./nexus.ts";
 import { findRequests, type InstallRequestKey, parseKey } from "./requests.ts";
 import { installService, readService, updateService } from "./services.ts";
 import { update } from "./update.ts";
+
+export { NexusLock } from "./lock.ts";
 
 /** nexusがservice bindingで呼び出す */
 export class Requests extends WorkerEntrypoint<UpdaterEnv> {
@@ -23,24 +26,31 @@ export class Requests extends WorkerEntrypoint<UpdaterEnv> {
 
 export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams> {
   /** 無料プランの外部通信の上限は実行ごとなので、Workerごとに実行を分ける */
-  override async run({ payload }: WorkflowEvent<UpdateParams>, step: WorkflowStep) {
+  override async run({ payload, instanceId }: WorkflowEvent<UpdateParams>, step: WorkflowStep) {
     const nexus: PublicTarget = JSON.parse(this.env.NEXUS);
     switch (payload?.type) {
       case "nexus":
-        return recorded(this.env, step, nexus.name, "status", () => this.updateNexus(nexus, step));
+        return recorded(this.env, step, nexus.name, "status", () => this.updateNexus(nexus, instanceId, step));
       case "service":
         return recorded(this.env, step, payload.name, "status", () => this.updateService(nexus, payload.name, step));
       case "install":
-        return recorded(this.env, step, payload.name, "install", () => this.install(nexus, payload.key, step));
+        return recorded(this.env, step, payload.name, "install", () =>
+          this.install(nexus, payload.key, instanceId, step),
+        );
       default:
         return this.startAll(nexus, step);
     }
   }
 
-  private async updateNexus(nexus: PublicTarget, step: WorkflowStep) {
+  private async updateNexus(nexus: PublicTarget, id: string, step: WorkflowStep): Promise<UpdateResult> {
+    await lockNexus(this.env, step, id);
     const result = await update(this.env, nexus, step);
-    // 失敗しても、nexusの更新は終わっている。次の実行でまた試す
-    await step.do("bind", RETRY, () => bindServices(this.env, nexus)).catch(() => {});
+    try {
+      await step.do("bind", RETRY, () => bindServices(this.env, nexus));
+    } catch (e) {
+      // nexusの更新は終わっているので、失敗にはしない。次の実行でまた試す
+      return { ...result, warning: `updaterをnexusにつなげないため、まだサービスを追加できません: ${stepErrorOf(e)}` };
+    }
     return result;
   }
 
@@ -49,8 +59,9 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
     return updateService(this.env, nexus, service, step);
   }
 
-  private async install(nexus: PublicTarget, key: string, step: WorkflowStep) {
+  private async install(nexus: PublicTarget, key: string, id: string, step: WorkflowStep) {
     try {
+      await lockNexus(this.env, step, id);
       return await installService(this.env, nexus, key, step);
     } finally {
       // 依頼には、利用者が入力した秘密の値が含まれることがある
@@ -60,12 +71,7 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
 
   private async startAll(nexus: PublicTarget, step: WorkflowStep) {
     const requests = await step.do("requests", RETRY, () => findRequests(this.env));
-    if (requests.length > 0) {
-      // サービスの追加はnexusの設定を変えるので、nexusの更新と同時に行わない
-      await step.do("start-installs", RETRY, () => startInstalls(this.env, requests));
-      return;
-    }
-
+    await step.do("start-installs", RETRY, () => startInstalls(this.env, requests));
     await step.do("start-nexus", RETRY, () => start(this.env, { type: "nexus" }));
     const services = await step.do("services", RETRY, () => findServices(this.env, nexus));
     for (const name of services) {

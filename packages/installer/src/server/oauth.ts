@@ -43,7 +43,7 @@ export async function exchangeCode({ clientId, redirectUri }: OAuthClient, code:
 export async function revokeToken({ clientId }: OAuthClient, token: string) {
   const response = await post("revoke", { token, client_id: clientId, token_type_hint: "access_token" });
   if (!response.ok) {
-    throw new Error(`ログインの権限を手放せませんでした (${response.status})`);
+    throw new Error(`ログインで得た権限を失効できませんでした (${response.status})`);
   }
 }
 

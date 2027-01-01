@@ -13,10 +13,14 @@ export default defineConfig(({ mode }) => {
       name,
       entrypoint,
       workersDev: false,
-      exports: { UpdateWorkflow: exports.workflow({ name, schedules: "17 4 * * *" }) },
+      exports: {
+        UpdateWorkflow: exports.workflow({ name, schedules: "17 4 * * *" }),
+        NexusLock: exports.durableObject({ storage: "sqlite" }),
+      },
       env: {
         KV: bindings.kv({ id: kvId }),
         UPDATE: bindings.workflow({ name, worker: name, exportName: "UpdateWorkflow" }),
+        LOCK: bindings.durableObject({ worker: name, exportName: "NexusLock" }),
         ACCOUNT_ID: bindings.text(ACCOUNT_ID),
         SELF: bindings.text(SELF),
         NEXUS: bindings.text(NEXUS),

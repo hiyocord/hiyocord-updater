@@ -1,11 +1,11 @@
 # 手動でデプロイする
 
-installerを使わず、自分でビルドしたupdaterとupdater loaderを配置する手順です。
+installerを使わず、自分でビルドしたupdaterとupdater loaderをデプロイする手順です。
 
 ## 用意するもの
 
 - Node.js 22.19以上
-- 配置済みの[nexus](https://github.com/hiyocord/hiyocord-nexus/tree/master/packages/hiyocord-nexus)。Workerの名前、URL、KVのIDを使います
+- デプロイ済みの[nexus](https://github.com/hiyocord/hiyocord-nexus/tree/master/packages/hiyocord-nexus)。Workerの名前、URL、KVのIDを使います
 
 ```bash
 git clone https://github.com/hiyocord/hiyocord-updater
@@ -19,14 +19,14 @@ export NEXUS_URL=<nexusのURL>
 export NEXUS_KV_ID=<nexusのKVのID>
 ```
 
-## 1. updaterを配置する
+## 1. updaterをデプロイする
 
 [APIトークン](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)を、自分のアカウントを対象に、次の権限で作ります。名前はCloudflare APIでの表記です。
 
 - `Workers Admin`
 - `Workers KV Storage Write`
 
-`packages/updater/secrets.json` に書いて配置します。終わったら、このファイルは消します。
+`packages/updater/secrets.json` に書いてデプロイします。終わったら、このファイルは消します。
 
 ```json
 { "UPDATE_TOKEN": "<作ったトークン>" }
@@ -46,9 +46,9 @@ npx cf workflows instances create "$NEXUS_NAME-updater" --params '{"type":"nexus
 
 結果は、Cloudflareの画面の **Workflows** で確かめます。
 
-手動で配置したnexusには版のタグがないので、**最初の実行で、配布中の版に入れ替わります。** 成功すると、nexusに `UPDATER` というservice bindingが付き、管理画面からサービスを追加できるようになります。
+手動でデプロイしたnexusにはバージョンのタグがないので、**最初の実行で、配布中のバージョンに入れ替わります。** 成功すると、nexusに `UPDATER` というservice bindingが付き、管理画面からサービスを追加できるようになります。
 
-## 3. updater loaderを配置する
+## 3. updater loaderをデプロイする
 
 updaterを自分で更新する場合は、不要です。**updaterの最初のReleaseが出るまで、この手順は使えません。**
 

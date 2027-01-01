@@ -8,7 +8,7 @@ export async function startLogin(kind: SetupKind, values: Record<string, string>
   return url;
 }
 
-/** 配置を始め、進み具合が届くたびにonEventを呼ぶ */
+/** デプロイを始め、進み具合が届くたびにonEventを呼ぶ */
 export async function runSetup(code: string, state: string, onEvent: (event: SetupEvent) => void) {
   const response = await post("/api/setup", { code, state });
   if (!response.body) {

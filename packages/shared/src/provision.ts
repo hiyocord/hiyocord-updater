@@ -59,11 +59,19 @@ export async function createWorker(account: Account, name: string, { isPublic, t
   return toWorker(name, response);
 }
 
-/** コードをアップロードし、すぐに配置する */
+interface WorkerCode {
+  code: string;
+  bindings: Binding[];
+  version?: string;
+  /** Durable Objectのクラス */
+  exports?: Record<string, unknown>;
+}
+
+/** コードをアップロードし、すぐにデプロイする */
 export async function uploadWorker(
   account: Account,
   workerId: string,
-  { code, bindings, version }: { code: string; bindings: Binding[]; version?: string },
+  { code, bindings, version, exports }: WorkerCode,
 ) {
   await api(account, "POST", `${workersPath(account)}/${workerId}/versions?deploy=true`, {
     compatibility_date: RUNTIME.compatibilityDate,
@@ -77,6 +85,7 @@ export async function uploadWorker(
       },
     ],
     bindings,
+    ...(exports && { exports }),
     ...(version && { annotations: { "workers/tag": version } }),
   });
 }

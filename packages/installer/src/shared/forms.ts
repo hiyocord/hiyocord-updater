@@ -19,7 +19,7 @@ export const FORMS: Record<SetupKind, Field[]> = {
     {
       name: "name",
       label: "配置する名前",
-      help: "WorkerとURLの名前になります。小文字の英数字とハイフンが使えます。",
+      help: "Workerの名前と、URLの一部になります。小文字の英数字とハイフンが使えます。",
       pattern: NAME_PATTERN,
       defaultValue: "hiyocord-nexus",
     },

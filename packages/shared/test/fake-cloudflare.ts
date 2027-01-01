@@ -1,4 +1,4 @@
-/** テスト用の、Cloudflare APIと配置されたWorkerの代わり */
+/** テスト用の、Cloudflare APIと、デプロイされたWorkerのモック */
 import type { DeployedVersion, WorkerVersion } from "../src/cloudflare.ts";
 
 type Binding = WorkerVersion["bindings"][number] & Record<string, unknown>;
@@ -74,7 +74,7 @@ export class FakeCloudflare {
     return version;
   }
 
-  /** 最後の版の設定の値 */
+  /** 最後のバージョンの設定の値 */
   settings(name: string): Record<string, any> {
     const { bindings } = this.latestVersion(name);
     return Object.fromEntries(
@@ -161,7 +161,7 @@ export class FakeCloudflare {
       const version = versionId === "latest" ? latest : worker.versions.find((it) => it.id === versionId);
       return { id: version?.id, annotations: { "workers/tag": version?.tag }, bindings: version?.bindings };
     }
-    // POSTは設定をすべて置き換え、PATCHは最後の版に足す
+    // POSTは設定をすべて置き換え、PATCHは最後のバージョンに足す
     const added = Object.entries<object>(body.env ?? {}).map(([key, value]) => ({ name: key, ...value }) as Binding);
     const bindings = method === "PATCH" ? [...(latest?.bindings ?? []), ...added] : body.bindings;
     const id = this.addVersion(worker, { tag: body.annotations?.["workers/tag"], bindings, upload: body });

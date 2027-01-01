@@ -1,6 +1,14 @@
-/** 利用者のCloudflareに、nexus、updater、updater loaderを配置する */
+/** 利用者のCloudflareに、nexus、updater、updater loaderをデプロイする */
 import { randomBytes, randomInt } from "node:crypto";
-import { api, getActiveVersion, messageOf, sleep } from "hiyocord-shared/cloudflare";
+import {
+  api,
+  getActiveVersion,
+  getDeployedVersions,
+  getVersion,
+  messageOf,
+  sleep,
+  type WorkerVersion,
+} from "hiyocord-shared/cloudflare";
 import { downloadFiles, downloadRelease } from "hiyocord-shared/github";
 import {
   type Binding,
@@ -17,8 +25,15 @@ import {
   uploadWorker,
   type Worker,
 } from "hiyocord-shared/provision";
-import { loaderName, loaderSettings, UPDATER, updaterName, updaterSettings } from "hiyocord-shared/settings";
-import type { Account, PublicTarget, UpdateParams, UpdateResult } from "hiyocord-shared/types";
+import {
+  loaderName,
+  loaderSettings,
+  UPDATER,
+  updaterName,
+  updaterSettings,
+  updaterTag,
+} from "hiyocord-shared/settings";
+import type { Account, PublicTarget, Target, UpdateParams, UpdateResult } from "hiyocord-shared/types";
 
 // 無料プランの外部通信の上限(1回のリクエストで50回)に、失敗したときの後片付けまで収める
 const READY_CHECKS = 4;
@@ -47,6 +62,17 @@ interface Nexus {
   kvId: string;
 }
 
+export interface SetupResult {
+  nexusUrl: string;
+  warning?: string;
+}
+
+interface Token {
+  id: string;
+  name: string;
+  policies?: { permission_groups?: { id: string }[] }[];
+}
+
 /** ログインのときに、利用者が許可したアカウント */
 export async function findAccountId(token: string) {
   const [account, another] = await api<{ id: string }[]>(
@@ -63,8 +89,7 @@ export async function findAccountId(token: string) {
   return account.id;
 }
 
-/** @returns nexusのURL */
-export async function install(options: SetupOptions, secrets: Record<string, string>) {
+export async function install(options: SetupOptions, secrets: Record<string, string>): Promise<SetupResult> {
   const { account, name, log } = options;
   for (const workerName of [name, updaterName(name), loaderName(name)]) {
     if (await findWorker(account, workerName)) {
@@ -78,25 +103,24 @@ export async function install(options: SetupOptions, secrets: Record<string, str
     log("nexusの設定を用意しました");
     await setup.deployUpdater(nexus);
     await setup.waitUntilReady(nexus.url);
-    const version = await setup.updateNexus();
+    const { version, warning } = await setup.updateNexus();
     log(`nexus ${version} を配置し、動作を確認しました`);
-    return nexus.url;
+    return { nexusUrl: nexus.url, warning };
   } catch (e) {
     await setup.rollback();
     throw e;
   }
 }
 
-/** 配置済みのnexusに、updaterとupdater loaderを入れ直す。失敗しても、もう一度実行すれば直せる */
-export async function repair(options: SetupOptions) {
+/** デプロイ済みのnexusに、updaterとupdater loaderを入れ直す。失敗しても、もう一度実行すれば直せる */
+export async function repair(options: SetupOptions): Promise<SetupResult> {
   const setup = new Setup(options);
   const nexus = await findNexus(options);
   await setup.deployUpdater(nexus);
   await setup.deleteOldTokens();
-  options.log("古いトークンを無効にしました");
-  const version = await setup.updateNexus();
+  const { version, warning } = await setup.updateNexus();
   options.log(`updaterが動きました(nexus ${version})`);
-  return nexus.url;
+  return { nexusUrl: nexus.url, warning };
 }
 
 async function findNexus({ account, name }: SetupOptions): Promise<Nexus> {
@@ -107,24 +131,49 @@ async function findNexus({ account, name }: SetupOptions): Promise<Nexus> {
   if (!worker || !kvId || !hasKey) {
     throw new Error(`「${name}」というnexusが見つかりません`);
   }
-  return { name, kvId, url: (await findConfiguredUrl(account, name)) ?? worker.url };
+  // 独自ドメインを使うnexusのURLは、今のupdaterの設定にしか残っていない
+  const updated = await findOwnTarget<PublicTarget>(account, updaterName(name), "NEXUS", name);
+  await findOwnTarget(account, loaderName(name), "UPDATER", name);
+  return { name, kvId, url: updated?.url ?? worker.url };
 }
 
-/** 独自ドメインを使うnexusのURLは、今のupdaterの設定にしか残っていない */
-async function findConfiguredUrl(account: Account, name: string) {
-  const updater = updaterName(name);
-  if (!(await findWorker(account, updater))) {
+/**
+ * 入れ直すWorkerの、更新する対象の設定を読む。同じ名前の、関係のないWorkerなら失敗する
+ * @param setting 更新する対象を書いた設定の名前
+ * @returns Workerか設定がなければundefined
+ */
+async function findOwnTarget<T extends Target>(account: Account, name: string, setting: string, nexusName: string) {
+  const worker = await findWorker(account, name);
+  if (!worker) {
     return undefined;
   }
-  const { bindings } = await getActiveVersion(account, updater);
-  const nexus = bindings.find((it) => it.name === "NEXUS")?.text;
-  return nexus ? (JSON.parse(nexus) as PublicTarget).url : undefined;
+  // 前回のデプロイが途中で失敗していると、まだコードがない
+  const [deployed] = await getDeployedVersions(account, name);
+  const version = deployed && (await getVersion(account, name, deployed.version_id));
+  const target = readTarget<T>(version, setting);
+  const expected = setting === "NEXUS" ? nexusName : updaterName(nexusName);
+  // 手動でデプロイしたWorkerにはタグがないので、設定で見分ける
+  if (!worker.tags.includes(updaterTag(nexusName)) && target?.name !== expected) {
+    throw new Error(`「${name}」は、hiyocordのものではないWorkerです。名前を変えるか削除してから、やり直してください`);
+  }
+  return target;
+}
+
+function readTarget<T extends Target>(version: WorkerVersion | undefined, setting: string): T | undefined {
+  const text = version?.bindings.find((it) => it.name === setting)?.text;
+  try {
+    return text ? JSON.parse(text) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 class Setup {
   /** 作ったもののパス */
   private readonly created: string[] = [];
   private readonly tokenIds = new Set<string>();
+  /** トークンの名前ごとの、installerが付けることのある権限のID */
+  private readonly permissionIds = new Map<string, Set<string>>();
 
   private readonly options: SetupOptions;
 
@@ -154,7 +203,7 @@ class Setup {
     return { name, kvId, url: worker.url };
   }
 
-  /** 配布中のupdaterとupdater loaderを配置する */
+  /** 配布中のupdaterとupdater loaderをデプロイする */
   async deployUpdater(nexus: Nexus) {
     const { account, name, log } = this.options;
     const release = await downloadRelease(UPDATER);
@@ -179,7 +228,9 @@ class Setup {
         ...kvBindings({ KV: nexus.kvId }),
         ...textBindings(updaterSettings(account.ACCOUNT_ID, nexus)),
         { type: "workflow", name: "UPDATE", workflow_name: updaterName(name), class_name: "UpdateWorkflow" },
+        { type: "durable_object_namespace", name: "LOCK", class_name: "NexusLock" },
       ],
+      exports: release.worker.exports,
     });
     log(`updater ${release.version} を配置しました`);
 
@@ -220,7 +271,7 @@ class Setup {
         if (!output.version) {
           throw new Error(output.updated ? "版が分かりません" : output.reason);
         }
-        return output.version;
+        return { version: output.version, warning: output.warning };
       }
       if (status === "errored" || status === "terminated") {
         // 作った直後のWorkerは、Workflowsから見つからないことがある
@@ -233,22 +284,37 @@ class Setup {
     throw new Error("nexusの配置が時間内に終わりませんでした");
   }
 
+  /** 名前と権限が、installerの作るものと同じトークンだけを消す */
   async deleteOldTokens() {
-    const { name } = this.options;
-    const names = [updaterName(name), loaderName(name)];
     const old: string[] = [];
+    let hasUnknown = false;
     for (let page = 1; ; page++) {
-      const tokens = await this.call<{ id: string; name: string }[]>(
-        "GET",
-        `/tokens?per_page=${TOKENS_PER_PAGE}&page=${page}`,
-      );
-      old.push(...tokens.filter((it) => names.includes(it.name) && !this.tokenIds.has(it.id)).map((it) => it.id));
+      const tokens = await this.call<Token[]>("GET", `/tokens?per_page=${TOKENS_PER_PAGE}&page=${page}`);
+      for (const token of tokens) {
+        const permissionIds = this.permissionIds.get(token.name);
+        if (!permissionIds || this.tokenIds.has(token.id)) {
+          continue;
+        }
+        const groups = token.policies?.flatMap((it) => it.permission_groups ?? []) ?? [];
+        if (groups.length > 0 && groups.every((it) => permissionIds.has(it.id))) {
+          old.push(token.id);
+        } else {
+          hasUnknown = true;
+        }
+      }
       if (tokens.length < TOKENS_PER_PAGE) {
         break;
       }
     }
     for (const id of old) {
       await this.call("DELETE", `/tokens/${id}`);
+    }
+    const { log, name } = this.options;
+    log("古いトークンを無効にしました");
+    if (hasUnknown) {
+      log(
+        `名前が「${updaterName(name)}」で始まる、権限の違うトークンは残しました。不要ならCloudflareの画面で消してください`,
+      );
     }
   }
 
@@ -266,18 +332,19 @@ class Setup {
       }
     }
     if (isClean) {
-      log("作りかけのものを片付けました");
+      log("作成途中のものを削除しました");
     }
   }
 
   private async deployWorkflow(options: WorkflowOptions) {
     const { account } = this.options;
-    const { name, className, code, version, bindings } = options;
+    const { name, className, code, version, bindings, exports } = options;
     const worker = (await findWorker(account, name)) ?? (await this.createWorker(name, false));
     const token = await this.issueToken(options);
     await uploadWorker(account, worker.id, {
       code,
       version,
+      exports,
       bindings: [...bindings, ...secretBindings({ UPDATE_TOKEN: token })],
     });
     await this.call("PUT", `/workflows/${name}`, {
@@ -292,14 +359,17 @@ class Setup {
 
   private async createWorker(name: string, isPublic: boolean): Promise<Worker> {
     this.options.signal.throwIfAborted();
-    const worker = await createWorker(this.options.account, name, { isPublic });
+    const { account, name: nexusName } = this.options;
+    const tags = name === nexusName ? [] : [updaterTag(nexusName)];
+    const worker = await createWorker(account, name, { isPublic, tags });
     this.created.push(`/workers/workers/${worker.id}?force=true`);
     return worker;
   }
 
-  /** 名前が同じトークンは、直すときに古いものとして消す */
   private async issueToken({ name, permissions, resources }: WorkflowOptions) {
     const groups = await this.call<{ id: string; name: string }[]>("GET", "/tokens/permission_groups");
+    const candidateNames = permissions.flat();
+    this.permissionIds.set(name, new Set(groups.filter((it) => candidateNames.includes(it.name)).map((it) => it.id)));
     const permissionGroups = permissions.map((candidates) => {
       const group = candidates.map((candidate) => groups.find((it) => it.name === candidate)).find(Boolean);
       if (!group) {
@@ -348,6 +418,7 @@ interface WorkflowOptions {
   code: string;
   version: string;
   bindings: Binding[];
+  exports?: Record<string, unknown>;
   permissions: string[][];
   resources: object;
 }
