@@ -45,6 +45,8 @@ export class FakeCloudflare {
   readonly writes: string[] = [];
   /** Workflowの実行の結果。取得するたびに次の結果に進み、最後の結果は繰り返し返す */
   instances: object[] = [];
+  /** Workflowを開始したときの処理。取得する結果を返す */
+  startInstance?: (name: string, params: any) => Promise<object>;
   /** 呼び出しの先頭と、失敗させる残りの回数 */
   private readonly failures = new Map<string, number>();
 
@@ -92,7 +94,7 @@ export class FakeCloudflare {
   }
 
   async fetch(request: Request) {
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
     const path = pathname.replace(/^\/client\/v4\/accounts\/[^/]+/, "");
     const isJson = request.headers.get("Content-Type")?.includes("json");
     let body: any;
@@ -111,14 +113,14 @@ export class FakeCloudflare {
         return Response.json({ success: false, errors: [] }, { status: 500 });
       }
     }
-    const result = await this.handle(request.method, path, body);
+    const result = await this.handle(request.method, path, body, searchParams.get("deploy") === "true");
     if (result === NOT_FOUND) {
       return Response.json({ success: false, errors: [] }, { status: 404 });
     }
     return Response.json({ success: true, result });
   }
 
-  private async handle(method: string, path: string, body: any): Promise<unknown> {
+  private async handle(method: string, path: string, body: any, isDeployed: boolean): Promise<unknown> {
     const [, area = "", kind = "", ...rest] = path.split("/");
     switch (`${area}/${kind}`) {
       case "storage/kv":
@@ -130,7 +132,7 @@ export class FakeCloudflare {
       case "workers/assets":
         return this.uploadAssets(body);
       case "workers/workers":
-        return this.handleWorker(method, rest, body);
+        return this.handleWorker(method, rest, body, isDeployed);
       case "workers/domains":
         return Array.from(this.domains, ([hostname, service]) => ({ hostname, service }));
       case "workers/scripts":
@@ -192,7 +194,7 @@ export class FakeCloudflare {
     return { jwt: "completed" };
   }
 
-  private handleWorker(method: string, [name, , versionId]: string[], body: any) {
+  private handleWorker(method: string, [name, , versionId]: string[], body: any, isDeployed: boolean) {
     if (!name) {
       this.addWorker(body.name).tags = body.tags ?? [];
       return { id: body.name, subdomain: { url: `https://${body.name}.example` } };
@@ -215,9 +217,12 @@ export class FakeCloudflare {
     }
     // POSTは設定をすべて置き換え、PATCHは最新のバージョンに追加する
     const added = Object.entries<object>(body.env ?? {}).map(([key, value]) => ({ name: key, ...value }) as Binding);
-    const bindings = method === "PATCH" ? [...(latest?.bindings ?? []), ...added] : body.bindings;
+    const bindings =
+      method === "PATCH" ? [...(latest?.bindings ?? []).filter((it) => !body.env?.[it.name]), ...added] : body.bindings;
     const id = this.addVersion(worker, { tag: body.annotations?.["workers/tag"], bindings, upload: body });
-    this.deploy(worker, id);
+    if (isDeployed) {
+      this.deploy(worker, id);
+    }
     return { id };
   }
 
@@ -273,7 +278,7 @@ export class FakeCloudflare {
     return { id: token.id, value: `secret-of-${body.name}` };
   }
 
-  private handleWorkflow(method: string, name: string, [, instance]: string[], body: any) {
+  private async handleWorkflow(method: string, name: string, [, instance]: string[], body: any) {
     if (method === "PUT") {
       this.workflows.set(name, body);
       return {};
@@ -282,6 +287,9 @@ export class FakeCloudflare {
       return this.workflows.delete(name);
     }
     if (!instance) {
+      if (this.startInstance) {
+        this.instances = [await this.startInstance(name, body.params)];
+      }
       return { id: "instance" };
     }
     return this.instances.length > 1 ? this.instances.shift() : this.instances[0];

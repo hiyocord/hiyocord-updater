@@ -4,7 +4,8 @@ import type { LoaderEnv, Release, Source, UpdateParams, UpdaterEnv } from "hiyoc
 import { expect, vi } from "vitest";
 import { FakeCloudflare } from "../../shared/test/fake-cloudflare.ts";
 import { createFakeGitHub } from "../../shared/test/fake-github.ts";
-import type { Requests } from "../src/index.ts";
+import type { Requests, SetupResults } from "../src/index.ts";
+import { runSetup } from "../src/setup-runner.js";
 
 interface TestEnv extends UpdaterEnv, LoaderEnv {
   LOAD: Workflow;
@@ -22,7 +23,9 @@ export interface Options {
   /** デプロイ済みのnexusとupdaterのバージョン */
   installed?: string;
   /** 新しいバージョンの動作確認への応答 */
-  health?: (version: string) => Response;
+  health?: (version: string, worker: string) => Response;
+  /** サービスのSetupの応答 */
+  setup?: (version: string, names: string[]) => Response;
 }
 
 /** updaterから外部への通信を、すべてモックに置き換える */
@@ -32,12 +35,29 @@ export async function fakeInternet(options: Options = {}) {
     release,
     installed = "0.1.0",
     health = (version) => Response.json({ version_id: version }),
+    setup = () => new Response(null, { status: 500 }),
   } = options;
   const cloudflare = new FakeCloudflare();
   cloudflare.addWorker("nexus", installed, [{ type: "kv_namespace", name: "KV", namespace_id: "nexus-kv" }]);
   cloudflare.addWorker("nexus-updater", installed);
   const github = await createFakeGitHub(env.SOURCE, { bundle, release });
   const manifests: any[] = [];
+  // 一時的なWorkerの代わりに、同じコードを実行する
+  cloudflare.startInstance = async (_name, params) => {
+    const SERVICE = {
+      fetch: async (url: string, init: RequestInit) => {
+        const request = new Request(url, init);
+        const version = /"(.+)"/.exec(request.headers.get("Cloudflare-Workers-Version-Overrides") ?? "")?.[1] ?? "";
+        const { names } = await request.json<{ names: string[] }>();
+        return setup(version, names);
+      },
+    };
+    try {
+      return { status: "complete", output: await runSetup({ SERVICE, UPDATER: setupResults }, params) };
+    } catch (e) {
+      return { status: "errored", error: { message: String(e) } };
+    }
+  };
 
   const discardManifest = async (id: string) => {
     if (!(await env.KV.get(`updater:discard:${id}`))) {
@@ -51,7 +71,9 @@ export async function fakeInternet(options: Options = {}) {
     const override = request.headers.get("Cloudflare-Workers-Version-Overrides");
     const version = /"(.+)"/.exec(override ?? "")?.[1];
     if (version) {
-      return pathname === "/" ? new Response("<html></html>\n") : health(version);
+      return pathname === "/"
+        ? new Response("<html></html>\n")
+        : health(version, /^(.+)=/.exec(override ?? "")?.[1] ?? "");
     }
     const registered = /^\/api\/manifests\/(.+)\/register$/.exec(pathname)?.[1];
     if (registered) {
@@ -134,6 +156,8 @@ export async function clearKv() {
     await env.KV.delete(name);
   }
 }
+
+const { SetupResults: setupResults } = exports as unknown as { SetupResults: Service<SetupResults> };
 
 export const updater = (exports as unknown as { Requests: Service<Requests> }).Requests;
 

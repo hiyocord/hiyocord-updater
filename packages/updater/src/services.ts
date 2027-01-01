@@ -16,6 +16,7 @@ import {
 } from "hiyocord-shared/provision";
 import type { Permission, PublicTarget, Release, ServiceTarget, Source, Step, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY } from "hiyocord-shared/update";
+import { isEditable, needsInput } from "./inputs.ts";
 import type { Versions } from "./log.ts";
 import { bindServices, discardManifest, fetchPublicKey, getConfigurableVersion, registerManifest } from "./nexus.ts";
 import { findAdded, readGranted } from "./permissions.ts";
@@ -171,7 +172,7 @@ async function checkRequest(env: UpdaterEnv, nexus: PublicTarget, key: string) {
   if (reserved) {
     throw new NonRetryableError(`${reserved.name}という名前は使えません`);
   }
-  const missing = inputs.filter((it) => it.required !== false && !values[it.name]);
+  const missing = inputs.filter((it) => needsInput(it) && !values[it.name]);
   if (missing.length > 0) {
     const labels = missing.map((it) => it.label ?? it.name).join("、");
     throw new NonRetryableError(`入力が足りません: ${labels}`);
@@ -196,7 +197,10 @@ async function uploadPlaceholder(
 ) {
   const { values } = await readRequest(env, key);
   const keys = await createKeyPair();
-  const inputs = Object.fromEntries(Object.entries(values).filter(([input]) => !RESERVED.test(input)));
+  const fixed = new Set(release.inputs?.filter((it) => !isEditable(it)).map((it) => it.name));
+  const inputs = Object.fromEntries(
+    Object.entries(values).filter(([input]) => !RESERVED.test(input) && !fixed.has(input)),
+  );
   // Durable Objectのクラスは0%でデプロイできないため、仮のWorkerのときに作成しておく
   const durableObjects = release.worker.bindings
     .filter((it) => it.type === "durable_object_namespace")

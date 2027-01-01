@@ -11,6 +11,7 @@ import { installService, readService, updateService } from "./services.ts";
 import { update } from "./update.ts";
 
 export { NexusLock } from "./lock.ts";
+export { SetupResults } from "./setup.ts";
 
 type ServiceParams = Extract<UpdateParams, { type: "service" }>;
 

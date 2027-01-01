@@ -21,6 +21,7 @@ import type {
 import { deploy, type Found, findUpdate, RETRY, uploadVersion } from "hiyocord-shared/update";
 import type { Versions } from "./log.ts";
 import { createResources, deleteResources, migrate, registerTriggers } from "./resources.ts";
+import { checkMissing, setUp } from "./setup.ts";
 
 const MAX_HEALTH_CHECKS = 5;
 
@@ -95,15 +96,30 @@ export async function update(
   }
   const { bindings } = await step.do("current", RETRY, () => getVersion(env, target.name, current));
   const created: ResourceBinding[] = [];
+  let warning: string | undefined;
   try {
     await createResources(env, target.name, release, bindings, step, (it) => created.push(it));
-    const version = await step.do("code", RETRY, () =>
+    let version = await step.do("code", RETRY, () =>
       uploadVersion(env, target, release, { assetsToken: assets?.token, created }),
     );
     await migrateDatabases(env, target, release, [...bindings, ...created], step);
     // 0%でデプロイすると、利用者には前のバージョンが応答したまま、新しいバージョンだけを指定して呼び出せる
     await step.do("stage", RETRY, () => deploy(env, target, { [current]: 100, [version]: 0 }));
-    await waitUntilHealthy(step, { url: target.url, name: target.name, path: release.health_path, version, assets });
+    const check = { url: target.url, name: target.name, path: release.health_path, assets };
+    const missing = await waitUntilHealthy(step, "health", { ...check, version });
+    if (missing.length > 0) {
+      checkMissing(release, bindings, missing);
+      const result = await setUp(env, target, release, version, missing, step);
+      version = result.version;
+      if (!result.isClean) {
+        warning = "セットアップに使った一時的なWorkerを削除できませんでした";
+      }
+      await step.do("stage-setup", RETRY, () => deploy(env, target, { [current]: 100, [version]: 0 }));
+      const remaining = await waitUntilHealthy(step, "health-setup", { ...check, version });
+      if (remaining.length > 0) {
+        throw new NonRetryableError(`値を設定しても、まだ足りないと応答しました: ${remaining.join("、")}`);
+      }
+    }
     await step.do("promote", RETRY, () => deploy(env, target, { [version]: 100 }));
     await step.do("triggers", RETRY, async () =>
       registerTriggers(env, target.name, release, [...bindings, ...created]),
@@ -119,7 +135,7 @@ export async function update(
     }
     throw new NonRetryableError(`${messageOf(e)}(${notes.join("。")})`);
   }
-  return { updated: true, version: release.version };
+  return { updated: true, version: release.version, ...(warning && { warning }) };
 }
 
 /** 切り替える前に行うので、前のバージョンも動き続けるSQLに限る。失敗しても元に戻せない */
@@ -149,20 +165,26 @@ interface HealthCheck {
   assets?: Assets;
 }
 
-async function waitUntilHealthy(step: Step, check: HealthCheck) {
-  let problem: string | null = null;
+/** @returns サービスが足りないと応答した値の名前。なければ、切り替えられる */
+async function waitUntilHealthy(step: Step, name: string, check: HealthCheck) {
+  let problem: string | undefined;
   for (let i = 1; i <= MAX_HEALTH_CHECKS; i++) {
     // デプロイが反映されるまでは、前のバージョンが応答することがある
-    await step.sleep(`health-wait-${i}`, "3 seconds");
-    problem = await step.do(`health-${i}`, RETRY, () => findProblem(check).catch(messageOf));
-    if (!problem) {
-      return;
+    await step.sleep(`${name}-wait-${i}`, "3 seconds");
+    const health = await step.do(`${name}-${i}`, RETRY, () =>
+      checkHealth(check).catch((e): Health => ({ problem: messageOf(e) })),
+    );
+    if (health.problem === undefined) {
+      return health.missing;
     }
+    problem = health.problem;
   }
   throw new NonRetryableError(`新しいバージョンの動作を確認できません: ${problem}`);
 }
 
-async function findProblem({ url, name, path, version, assets }: HealthCheck) {
+type Health = { problem: string } | { problem?: undefined; missing: string[] };
+
+async function checkHealth({ url, name, path, version, assets }: HealthCheck): Promise<Health> {
   const request = (pathname: string) =>
     fetch(new URL(pathname, url), {
       headers: { "Cloudflare-Workers-Version-Overrides": `${name}="${version}"` },
@@ -174,19 +196,21 @@ async function findProblem({ url, name, path, version, assets }: HealthCheck) {
     const response = await request("/");
     const body = new Uint8Array(await response.arrayBuffer());
     if (response.status !== 200 || (await sha256(body)) !== assets.index) {
-      return `/ の内容が新しいバージョンと一致しない (${response.status})`;
+      return { problem: `/ の内容が新しいバージョンと一致しない (${response.status})` };
     }
   }
 
   const response = await request(path);
-  if (response.status !== 200) {
-    return `${path} が ${response.status} を返した`;
+  const body = (await response.json().catch(() => null)) as { version_id?: string; missing?: unknown } | null;
+  const missing = Array.isArray(body?.missing) ? body.missing.map(String) : [];
+  // 値が足りない場合は、正常に動作しないので200以外を返す
+  if (response.status !== 200 && missing.length === 0) {
+    return { problem: `${path} が ${response.status} を返した` };
   }
-  const { version_id: responded } = (await response.json()) as { version_id?: string };
-  if (responded !== version) {
-    return `${path} に前のバージョンが応答した`;
+  if (body?.version_id !== version) {
+    return { problem: `${path} に前のバージョンが応答した` };
   }
-  return null;
+  return { missing };
 }
 
 /** 静的ファイルをアップロードする。変更のないファイルは省略される */
