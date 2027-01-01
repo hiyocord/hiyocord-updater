@@ -1,7 +1,7 @@
 import { SELF } from "cloudflare:test";
 import type { Release } from "hiyocord-shared/types";
 import { beforeEach, describe, expect, test } from "vitest";
-import { clearKv, env, fakeInternet, packTar, readResult, runLoader, runUpdater } from "./fake.ts";
+import { clearKv, env, fakeInternet, packFiles, packTar, readResult, runLoader, runUpdater } from "./fake.ts";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -31,6 +31,45 @@ test("設定とSecretを引き継いで更新し、動作を確認してから�
     assets: { jwt: "completed" },
   });
   expect(cloudflare.assets).toContainEqual({ type: "text/html; charset=utf-8", text: "<html></html>\n" });
+});
+
+describe("静的ファイルの_headersと_redirects", () => {
+  const files = { "worker/index.js": "export default {};", "assets/index.html": "<html></html>\n" };
+  const headers = "/*\n  X-Frame-Options: DENY\n";
+  const redirects = "/old /new 301\n";
+  const worker = {
+    main_module: "index.js",
+    compatibility_date: "2026-08-20",
+    bindings: [],
+    assets: { not_found_handling: "single-page-application", run_worker_first: ["/api/*"] },
+  };
+
+  const updateWith = async (added: Record<string, string>) => {
+    const bundle = await packFiles({ ...files, ...added });
+    const { cloudflare } = await fakeInternet({ bundle, release: { worker } });
+    expect(await updateNexus()).toMatchObject({ ok: true, version: "0.2.0" });
+    const { upload } = cloudflare.workers.get("nexus")?.versions.find((it) => it.id === "v2") ?? {};
+    return { cloudflare, config: upload.assets.config };
+  };
+
+  test.each([
+    ["両方", { _headers: headers, _redirects: redirects }],
+    ["_headersだけ", { _headers: headers }],
+    ["_redirectsだけ", { _redirects: redirects }],
+    ["どちらもない", {}],
+  ])("配信せず、配信の設定として渡す(%s)", async (_name, expected) => {
+    const added = Object.fromEntries(Object.entries(expected).map(([name, content]) => [`assets/${name}`, content]));
+    const { cloudflare, config } = await updateWith(added);
+    expect(config).toEqual({ ...worker.assets, ...expected });
+    expect(Object.keys(cloudflare.manifest)).toEqual(["/index.html"]);
+    expect(cloudflare.assets.map((it) => it.text)).toEqual(["<html></html>\n"]);
+  });
+
+  test("ディレクトリの中にある同名のファイルは、静的ファイルとして配信する", async () => {
+    const { cloudflare, config } = await updateWith({ "assets/docs/_headers": headers });
+    expect(config).toEqual(worker.assets);
+    expect(Object.keys(cloudflare.manifest)).toEqual(["/index.html", "/docs/_headers"]);
+  });
 });
 
 test("nexusから呼び出せるように、updaterを接続する", async () => {

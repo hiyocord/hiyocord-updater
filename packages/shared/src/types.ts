@@ -33,6 +33,14 @@ export interface ReleaseBinding {
   schedules?: string[];
 }
 
+/** 静的ファイルの配信の設定。release.jsonに書かれた項目は、そのままCloudflare APIに渡す */
+export type AssetsConfig = Record<string, unknown> & {
+  /** 静的ファイルの_headersの内容 */
+  _headers?: string;
+  /** 静的ファイルの_redirectsの内容 */
+  _redirects?: string;
+};
+
 /** bindingの名前と、作成したリソースを指定する値 */
 export type ResourceBinding = { type: string; name: string } & Record<string, string>;
 

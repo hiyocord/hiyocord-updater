@@ -2,8 +2,8 @@
 import type { WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { api, getActiveVersion, messageOf, scriptPath } from "./cloudflare.ts";
-import { compareVersions, downloadFiles, downloadRelease, parseVersion } from "./github.ts";
-import type { Account, LoaderEnv, Release, ResourceBinding, Step, Target, UpdaterEnv } from "./types.ts";
+import { compareVersions, downloadFiles, downloadRelease, type Files, parseVersion } from "./github.ts";
+import type { Account, AssetsConfig, LoaderEnv, Release, ResourceBinding, Step, Target, UpdaterEnv } from "./types.ts";
 
 type Env = UpdaterEnv | LoaderEnv;
 
@@ -14,6 +14,9 @@ export const RETRY: WorkflowStepConfig = {
 
 /** リソースを作成しなくても使えるbinding */
 export const BUILTIN_BINDINGS = new Set(["version_metadata", "ai", "browser", "images"]);
+
+/** 静的ファイルとしては配信せず、内容を配信の設定として渡すファイル。ディレクトリの中にある同名のファイルは含めない */
+export const ASSETS_CONFIG_FILES = ["_headers", "_redirects"] as const;
 
 const HOUR = 60 * 60 * 1000;
 
@@ -121,12 +124,27 @@ export async function uploadVersion(
     annotations: { "workers/tag": release.version },
     // 省略すると、既存のDurable Objectが不要になったとみなされる
     ...(worker.exports && { exports: worker.exports }),
-    ...(assetsToken && { assets: { jwt: assetsToken, config: worker.assets } }),
+    ...(assetsToken && { assets: { jwt: assetsToken, config: readAssetsConfig(worker.assets, files) } }),
   };
   form.set("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
 
   const { id } = await api<{ id: string }>(account, "POST", `${scriptPath(account, target.name)}/versions`, form);
   return id;
+}
+
+/**
+ * このAPIでは、_headersと_redirectsの内容を、モジュールではなくassets.configの文字列として渡す
+ * @see https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/update/
+ */
+function readAssetsConfig(config: Release["worker"]["assets"], files: Files): AssetsConfig {
+  const result: AssetsConfig = { ...config };
+  for (const name of ASSETS_CONFIG_FILES) {
+    const content = files.get(`assets/${name}`);
+    if (content) {
+      result[name] = new TextDecoder().decode(content);
+    }
+  }
+  return result;
 }
 
 /** @param versions バージョンのIDと、割り当てる割合 */

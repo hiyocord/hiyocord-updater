@@ -43,6 +43,8 @@ export class FakeCloudflare {
   /** Workerごとの定期実行 */
   readonly schedules = new Map<string, unknown>();
   readonly assets: { type: string; text: string }[] = [];
+  /** 最後に送信された、静的ファイルの一覧 */
+  manifest: Record<string, { hash: string; size: number }> = {};
   tokens: Token[] = [];
   /** リソースを変更する呼び出し */
   readonly writes: string[] = [];
@@ -253,8 +255,8 @@ export class FakeCloudflare {
       return NOT_FOUND;
     }
     if (action === "assets-upload-session") {
-      const files = Object.values<{ hash: string }>(body.manifest);
-      return { jwt: "session", buckets: [files.map((it) => it.hash)] };
+      this.manifest = body.manifest;
+      return { jwt: "session", buckets: [Object.values(this.manifest).map((it) => it.hash)] };
     }
     if (action === "versions") {
       const metadata = JSON.parse(await (body.get("metadata") as File).text());
