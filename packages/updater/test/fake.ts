@@ -15,7 +15,7 @@ interface TestEnv extends UpdaterEnv, LoaderEnv {
 
 export const env = workerEnv as unknown as TestEnv;
 
-interface Options {
+export interface Options {
   /** tar.gz形式の成果物(base64) */
   bundle?: string;
   /** 配布中の成果物で、既定値から変更する項目 */

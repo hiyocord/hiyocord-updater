@@ -23,7 +23,7 @@ updaterのトークンは、アカウント内のすべてのWorker、KV、D1、
 
 ## 更新の流れ
 
-nexusのWorkerを変更する処理(nexusの更新と、サービスの追加)は、排他制御によって1つずつ実行します。Durable Object([lock.ts](../packages/updater/src/lock.ts))がWorkflowインスタンスのIDを記録し、そのインスタンスが終了するまで、ほかのインスタンスを待機させます。インスタンスが異常終了した場合も、ロックは自動で解放されます。
+同じWorkerを変更する処理は、排他制御によって1つずつ実行します。nexusの更新とサービスの追加は、どちらもnexusのWorkerを変更するため、同時には実行しません。サービスの更新は、サービスごとに1つずつ実行します。Durable Object([lock.ts](../packages/updater/src/lock.ts))がWorkflowインスタンスのIDを記録し、そのインスタンスが終了するまで、ほかのインスタンスを待機させます。インスタンスが異常終了した場合も、ロックは自動で解放されます。
 
 無料プランの[上限](https://developers.cloudflare.com/workflows/reference/limits/)は、CPU時間がステップごとに10ms、外部通信がインスタンスごとに50回です。このため、定期実行では更新対象ごとにインスタンスを起動し、各インスタンスの処理を複数のステップに分けています。
 
@@ -48,7 +48,7 @@ updater loaderは `check`、`code`、`promote` だけを行います。
 
 ## nexusとの連携
 
-nexusとupdaterは、共有するKVを介して連携します。nexusは、依頼を書き込んだことを、service bindingの `UPDATER.notify(キー)` で通知します。保留中の更新への同意は、KVを使わずに `UPDATER.update(Worker名, 同意した権限)` で伝えます。
+nexusとupdaterは、共有するKVを介して連携します。nexusは、依頼を書き込んだことを、service bindingの `UPDATER.notify(キー)` で通知します。定期実行を待たずにサービスを更新する場合は、KVを使わずに `UPDATER.update(Worker名, 同意した権限)` を呼びます。保留中の更新に同意する場合以外は、権限を空にします。この呼び出しでは `paused` と `delay_hours` に従いませんが、同意していない権限が増える場合は更新を保留します。同じサービスを更新中で、同意した権限もなければ、新しい更新は開始せずに `null` を返します。
 
 | キー | 書き込む側 | 内容 |
 | --- | --- | --- |
@@ -58,6 +58,7 @@ nexusとupdaterは、共有するKVを介して連携します。nexusは、依�
 | `updater:discard:<Worker名>` | updater | 追加に失敗したサービスの登録を取り消すための許可。nexusは、このキーがある場合だけ取り消しを受け付ける |
 | `updater:settings` | nexus | `paused`(自動更新を停止するか)、`delay_hours`(検出してから更新するまでの時間。定期実行は1日1回なので、20を指定すると約1日遅れる) |
 | `updater:status:<Worker名>` | updater、updater loader | 最新の更新結果。同意を待っている場合は、`pending` にバージョンと増える権限を記録する |
+| `updater:log:<Worker名>:<開始日時>` | updater | サービスの更新の履歴。更新したときと失敗したときに、日時、更新前後のバージョン(`from`、`to`)、エラーを記録する。90日後に自動で削除される |
 | `manifest:<Worker名>` | nexus | 登録済みのマニフェスト。updaterは、同意済みの権限を調べるために読み取る |
 | `updater:seen:<Worker名>` | updater、updater loader | 検出したバージョンと日時 |
 
@@ -73,10 +74,10 @@ nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き込�
 2. `<nexusの名前>-<サービスのID>` という名前の、仮のWorkerを作成する。Durable Objectのクラスもここで作成する。同名のWorkerが既にある場合は中止する
 3. nexusとの相互認証に使う鍵(`HIYOCORD_*`)、`HIYOCORD_MANIFEST_ID`、`NEXUS_URL`、`NEXUS_PUBLIC_KEY` を設定する
 4. nexusの更新と同じ手順で、リソースを作成して本体をデプロイし、動作を確認する。成果物には `health_path` が必要
-5. 成果物の `manifest`(コマンドや権限)をnexusに登録する。IDはWorkerの名前になり、URLと公開鍵はupdaterが設定する
+5. 成果物の `manifest`(コマンドや権限)をnexusに登録する。IDはWorkerの名前になり、URL、公開鍵、サービスのバージョン(`service_version`)はupdaterが設定する
 6. nexusに `SERVICE_<Workerの名前>` というservice bindingを追加する。このbindingは、nexusを更新しても引き継がれる
 
-利用者は追加する前に内容を確認しているため、追加したサービスは承認なしで有効になります。ただし、更新によって権限が増える場合は、利用者がnexusの画面で同意するまで更新を保留し、現在のバージョンで動作し続けます。利用者がnexusの画面で却下すると無効になり、更新しても無効のままです。追加に失敗した場合は、作成したリソースとnexusへの登録を削除し、失敗した理由を結果に記録します。
+利用者は追加する前に内容を確認しているため、追加したサービスは承認なしで有効になります。ただし、更新によって権限が増える場合は、利用者がnexusの画面で同意するまで更新を保留し、現在のバージョンで動作し続けます。利用者がnexusの画面で無効にすると、更新しても無効のままです。追加に失敗した場合は、作成したリソースとnexusへの登録を削除し、失敗した理由を結果に記録します。
 
 ## 使えるリソース
 
