@@ -1,0 +1,13 @@
+{
+  "name": "hiyocord-updater",
+  "version": "0.1.0",
+  "private": true,
+  "description": "hiyocordを利用者のCloudflareで自動更新するWorkflow",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/updater.ts src/loader.ts --outdir=dist --bundle --format=esm --target=es2024 --charset=utf8 --external:cloudflare:* --external:node:*",
+    "test": "npm run build && vitest run",
+    "pack": "npm run build && node scripts/pack.ts release"
+  }
+}

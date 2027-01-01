@@ -6,7 +6,8 @@
  */
 import { WorkerEntrypoint, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { api, deploy, downloadFiles, findUpdate, messageOf, record, RETRY, scriptPath, sha256, uploadCode } from "./release.ts";
+import { api, messageOf, scriptPath } from "./cloudflare.ts";
+import { deploy, downloadFiles, findUpdate, record, RETRY, sha256, uploadCode } from "./release.ts";
 import { bindServices, findRequests, findServices, installService, parseKey, readService, registerManifest, type ServiceRequest } from "./services.ts";
 import type { PublicTarget, Release, ServiceTarget, Step, UpdateParams, UpdateResult, UpdaterEnv } from "./types.ts";
 

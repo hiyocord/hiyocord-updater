@@ -1,18 +1,17 @@
 {
-  "name": "hiyocord-updater",
-  "version": "0.1.0",
   "private": true,
-  "description": "hiyocordを利用者のCloudflareで自動更新するWorkflow",
   "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.18"
   },
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "build": "esbuild src/updater.ts src/loader.ts --outdir=dist --bundle --format=esm --target=es2024 --charset=utf8 --external:cloudflare:* --external:node:*",
+    "build": "npm run build -w hiyocord-updater",
     "typecheck": "npm run build && tsc",
-    "test": "npm run build && vitest run",
-    "pack": "npm run build && node scripts/pack.ts release"
+    "test": "npm test --workspaces"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
@@ -20,6 +19,7 @@
     "@types/node": "^24.19.5",
     "esbuild": "^0.28.1",
     "typescript": "^5.9.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.125.0"
   }
 }

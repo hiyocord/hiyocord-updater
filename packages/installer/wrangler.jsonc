@@ -1,0 +1,14 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "hiyocord-installer",
+  "main": "./src/main.ts",
+  "compatibility_date": "2026-08-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // updaterとupdater loaderは実行せず、利用者のCloudflareに置くコードとして読み込む
+  "rules": [{ "type": "Text", "globs": ["**/updater/dist/*.js"], "fallthrough": true }],
+  "workers_dev": true,
+  "preview_urls": false,
+  // OAUTH_CLIENT_IDはCloudflareの画面で設定する。デプロイで消えないようにする
+  "keep_vars": true
+  // 静的アセット(assets)を追加すると ctx.access が渡らなくなり、すべて403になる
+}

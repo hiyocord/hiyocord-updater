@@ -1,7 +1,8 @@
 /** nexusからの依頼を受けて、サービスのWorkerを作る */
 import type { WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { api, ApiError, downloadRelease, findActive, messageOf, RETRY, scriptPath } from "./release.ts";
+import { api, ApiError, findActive, messageOf, scriptPath } from "./cloudflare.ts";
+import { downloadRelease, RETRY } from "./release.ts";
 import type { Deployments, InstallRequest, PublicTarget, Release, ServiceTarget, Source, Step, UpdateResult, UpdaterEnv, WorkerVersion } from "./types.ts";
 
 const REQUEST_PREFIX = "updater:request:";

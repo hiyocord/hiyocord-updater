@@ -3,11 +3,12 @@
 ## 分担
 | | 責務 | Cloudflareのトークン |
 |---|---|---|
+| [installer](../packages/installer/README.md) | nexus、updater、updater loaderを配置する | 利用者がログインしている間だけ使い、終わったら失効させる |
 | nexus | 設定と依頼をKVに書き、結果を表示する | 持たない |
-| [updater](../src/updater.ts) | nexusと各サービスを更新し、サービスを追加する | WorkerとKVを作成、変更できる |
-| [updater loader](../src/loader.ts) | 最新のupdaterを配置する | updaterだけを変更できる |
+| [updater](../packages/updater/src/updater.ts) | nexusと各サービスを更新し、サービスを追加する | WorkerとKVを作成、変更できる |
+| [updater loader](../packages/updater/src/loader.ts) | 最新のupdaterを配置する | updaterだけを変更できる |
 
-updaterを別のWorkerが入れ替えるので、壊れたupdaterを配っても、直した版を出せば復旧します。**updater loader自身は自動更新されないので、機能を増やしません。** 共通の処理は[release.ts](../src/release.ts)にあり、変更するとupdater loaderにも影響します。
+updaterを別のWorkerが入れ替えるので、壊れたupdaterを配っても、直した版を出せば復旧します。**updater loader自身は自動更新されないので、機能を増やしません。** 共通の処理は[release.ts](../packages/updater/src/release.ts)にあり、変更するとupdater loaderにも影響します。
 
 updaterのトークンは、アカウント内のすべてのWorkerとKVを操作できます。Workerの作成だけを許す権限がないためです。コードの上では、nexusと、自分が作ったWorker(タグ `hiyocord-service:<nexusの名前>`)だけを変更します。
 

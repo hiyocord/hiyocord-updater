@@ -4,7 +4,8 @@
  * updaterが壊れていても動くので、直した版が公開されれば自動で復旧する
  */
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
-import { deploy, findUpdate, messageOf, record, RETRY, uploadCode } from "./release.ts";
+import { messageOf } from "./cloudflare.ts";
+import { deploy, findUpdate, record, RETRY, uploadCode } from "./release.ts";
 import type { LoaderEnv, Step, Target, UpdateResult } from "./types.ts";
 
 export class LoaderWorkflow extends WorkflowEntrypoint<LoaderEnv> {

@@ -1,0 +1,12 @@
+{
+  "name": "hiyocord-installer",
+  "private": true,
+  "description": "hiyocordを利用者のCloudflareに配置するWebアプリ",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "predeploy": "npm run build -w hiyocord-updater",
+    "deploy": "wrangler deploy"
+  }
+}

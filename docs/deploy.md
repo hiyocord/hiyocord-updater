@@ -20,7 +20,7 @@ npx wrangler login
 ```json
 {
   "name": "hiyocord-updater",
-  "main": "dist/updater.js",
+  "main": "packages/updater/dist/updater.js",
   "compatibility_date": "2026-08-20",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": false,
@@ -67,7 +67,7 @@ updaterを自分で更新する場合は、不要です。
 ```json
 {
   "name": "hiyocord-updater-loader",
-  "main": "dist/loader.js",
+  "main": "packages/updater/dist/loader.js",
   "compatibility_date": "2026-08-20",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": false,

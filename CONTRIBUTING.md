@@ -5,9 +5,10 @@
 ## 構成
 | ディレクトリ | 内容 |
 |---|---|
-| `src/` | 利用者のCloudflareで動くコード。updaterとupdater loaderを、それぞれ1つのファイルにまとめて配る |
-| `scripts/` | 成果物の作成 |
-| `test/` | テスト。ビルドしたファイルを、ローカルのWorkflowsとKVで動かす。Cloudflare APIとGitHub Releasesだけを `fake.ts` が代わる |
+| `packages/updater/` | updaterとupdater loader。それぞれ1つのファイルにまとめて配る |
+| `packages/installer/` | 利用者のCloudflareに配置するWebアプリ |
+
+updaterのテストは、ビルドしたファイルをローカルのWorkflowsとKVで動かします。Cloudflare APIとGitHub Releasesだけを `fake.ts` が代わります。
 
 ## 開発
 Node.js 22.18以上を使います。
@@ -19,7 +20,9 @@ npm test
 ```
 
 ## 配布する
-1. `package.json` の `version` を上げてマージする
+installerは、デフォルトブランチへのマージで配置されます。updaterは次の手順で配ります。
+
+1. `packages/updater/package.json` の `version` を上げてマージする
 2. Actionsから `release` を実行する
 
 リポジトリのSettings > Releasesで、immutable releasesを有効にしておきます。

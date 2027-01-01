@@ -1,6 +1,6 @@
 node_modules
 .wrangler
-/release
+release/
 dist/
 # docs/deploy.mdで作る設定
 /updater.json

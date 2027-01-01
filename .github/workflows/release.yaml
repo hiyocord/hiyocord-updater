@@ -22,11 +22,11 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run pack
+      - run: npm run pack -w hiyocord-updater
       - uses: actions/upload-artifact@v7
         with:
           name: release
-          path: release
+          path: packages/updater/release
           if-no-files-found: error
 
   # 書き込みの権限を依存パッケージのコードに渡さないため、npm ciをしないジョブに分ける
