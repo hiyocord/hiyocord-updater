@@ -28,6 +28,7 @@ interface Token {
 
 const NOT_FOUND = Symbol("404");
 const CONFLICT = Symbol("409");
+const KV_TITLE_EXISTS = Symbol("10014");
 
 export class FakeCloudflare {
   readonly workers = new Map<string, FakeWorker>();
@@ -126,6 +127,10 @@ export class FakeCloudflare {
     if (result === NOT_FOUND) {
       return Response.json({ success: false, errors: [] }, { status: 404 });
     }
+    if (result === KV_TITLE_EXISTS) {
+      const errors = [{ code: 10014, message: "a namespace with this account ID and title already exists" }];
+      return Response.json({ success: false, errors }, { status: 400 });
+    }
     return Response.json({ success: true, result });
   }
 
@@ -204,6 +209,9 @@ export class FakeCloudflare {
   private handleKv(method: string, id: string | undefined, body: any) {
     if (method === "DELETE" && id) {
       return this.namespaces.delete(id);
+    }
+    if (this.namespaces.has(body.title)) {
+      return KV_TITLE_EXISTS;
     }
     this.namespaces.add(body.title);
     return { id: body.title };

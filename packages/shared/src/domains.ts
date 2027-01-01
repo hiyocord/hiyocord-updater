@@ -27,7 +27,7 @@ export async function attachDomain(account: Account, worker: string, hostname: s
     await api(account, "PUT", domainsPath(account), { hostname, service: worker });
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
-      throw new ApiError(`${hostname}は、ほかのWorkerかDNSレコードで使われています`, e.status);
+      throw new ApiError(`${hostname}は、ほかのWorkerかDNSレコードで使われています`, e.status, []);
     }
     throw e;
   }

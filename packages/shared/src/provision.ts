@@ -112,11 +112,21 @@ export async function deleteIfExists(account: Account, path: string) {
 export const deleteWorker = (account: Account, id: string) =>
   deleteIfExists(account, `${workersPath(account)}/${id}?force=true`);
 
+const KV_TITLE_EXISTS = 10014;
+
 const kvPath = (account: Account) => `/accounts/${account.ACCOUNT_ID}/storage/kv/namespaces`;
 
+/** 同じ名前のKVが既にあれば、既存のKVは変更せず、末尾に一意な値を付けた名前で作成する */
 export async function createKv(account: Account, title: string) {
-  const { id } = await api<{ id: string }>(account, "POST", kvPath(account), { title });
-  return id;
+  const create = (name: string) => api<{ id: string }>(account, "POST", kvPath(account), { title: name });
+  try {
+    return (await create(title)).id;
+  } catch (e) {
+    if (e instanceof ApiError && e.codes.includes(KV_TITLE_EXISTS)) {
+      return (await create(`${title}-${crypto.randomUUID().slice(0, 8)}`)).id;
+    }
+    throw e;
+  }
 }
 
 export const deleteKv = (account: Account, id: string) => deleteIfExists(account, `${kvPath(account)}/${id}`);

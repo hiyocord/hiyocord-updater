@@ -155,6 +155,21 @@ describe("新規セットアップ", () => {
     expect(login.isActive).toBe(false);
   });
 
+  test("同じ名前のKVがあれば、別の名前のKVを作成する", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.namespaces.add("nexus");
+    expect((await setup("install", VALUES)).result?.type).toBe("done");
+    expect(cloudflare.settings("nexus").KV).toMatch(/^nexus-[0-9a-f]{8}$/);
+  });
+
+  test("セットアップに失敗しても、既存の同じ名前のKVは削除しない", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.namespaces.add("nexus");
+    cloudflare.instances = [{ status: "errored", error: { message: "失敗" } }];
+    expect((await setup("install", VALUES)).result?.type).toBe("failed");
+    expect([...cloudflare.namespaces]).toEqual(["nexus"]);
+  });
+
   test("同じ名前のWorkerがあれば、何も変更しない", async () => {
     const { cloudflare } = await fakeInternet();
     cloudflare.addWorker("nexus-updater");
