@@ -21,6 +21,14 @@ const isBinding = (value: unknown) =>
   isName(value.name) &&
   (CLASS_BINDINGS.includes(String(value.type)) ? isName(value.class_name) : value.class_name === undefined) &&
   isOptional(value.schedules, (it) => isArrayOf(it, isString));
+const isPermission = (value: unknown) =>
+  isObject(value) &&
+  (value.type === "DISCORD_BOT" ||
+    (value.type === "DISCORD_API_SCOPE" &&
+      isObject(value.scopes) &&
+      Object.values(value.scopes).every((methods) => isArrayOf(methods, isString))));
+const isManifest = (value: unknown) =>
+  isObject(value) && isOptional(value.permissions, (it) => isArrayOf(it, isPermission));
 const isQueueConsumer = (value: unknown) =>
   isObject(value) &&
   isString(value.binding) &&
@@ -63,7 +71,7 @@ export function parseRelease(text: string, source: Source, version: string): Rel
   if (!isObject(bundle) || !SHA256.test(String(bundle.sha256))) {
     problems.push("bundle");
   }
-  if (!isOptional(manifest, isObject)) {
+  if (!isOptional(manifest, isManifest)) {
     problems.push("manifest");
   }
   if (!isOptional(inputs, (it) => isArrayOf(it, isInput))) {

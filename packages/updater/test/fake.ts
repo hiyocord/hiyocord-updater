@@ -118,6 +118,8 @@ export const runLoader = () => runWorkflow(env.LOAD, () => env.LOAD.create());
 
 interface Result {
   ok: boolean;
+  updated?: boolean;
+  pending?: object;
   version?: string;
   reason?: string;
   warning?: string;

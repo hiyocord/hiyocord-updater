@@ -30,6 +30,7 @@ nexusのWorkerを変更する処理(nexusの更新と、サービスの追加)�
 | ステップ | 内容 |
 | --- | --- |
 | `check` | `release.json` を取得し、現在のバージョンと比較する |
+| `permissions` | サービスの場合は、nexusに登録済みの権限と比較する。増える場合は、ここで更新を保留する |
 | `assets` | 静的ファイルのうち、変更があったものだけをアップロードする |
 | `current`、`create-*` | 現在のバージョンにないリソースを作成する。更新に失敗したら、ここで作成したものだけを削除する |
 | `code` | Workerのコードをアップロードする。KVなどの設定とSecretは、現在のバージョンから引き継ぐ |
@@ -46,7 +47,7 @@ updater loaderは `check`、`code`、`promote` だけを行います。
 
 ## nexusとの連携
 
-nexusとupdaterは、共有するKVを介して連携します。nexusは、依頼を書き込んだことを、service bindingの `UPDATER.notify(キー)` で通知します。
+nexusとupdaterは、共有するKVを介して連携します。nexusは、依頼を書き込んだことを、service bindingの `UPDATER.notify(キー)` で通知します。保留中の更新への同意は、KVを使わずに `UPDATER.update(Worker名, 同意した権限)` で伝えます。
 
 | キー | 書き込む側 | 内容 |
 | --- | --- | --- |
@@ -55,7 +56,8 @@ nexusとupdaterは、共有するKVを介して連携します。nexusは、依�
 | `updater:manifest:<Worker名>:<SHA-256>` | updater | nexusに登録するマニフェスト。nexusは、このキーの内容だけを登録する |
 | `updater:discard:<Worker名>` | updater | 追加に失敗したサービスの登録を取り消すための許可。nexusは、このキーがある場合だけ取り消しを受け付ける |
 | `updater:settings` | nexus | `paused`(自動更新を停止するか)、`delay_hours`(検出してから更新するまでの時間。定期実行は1日1回なので、20を指定すると約1日遅れる) |
-| `updater:status:<Worker名>` | updater、updater loader | 最新の更新結果 |
+| `updater:status:<Worker名>` | updater、updater loader | 最新の更新結果。同意を待っている場合は、`pending` にバージョンと増える権限を記録する |
+| `manifest:<Worker名>` | nexus | 登録済みのマニフェスト。updaterは、同意済みの権限を調べるために読み取る |
 | `updater:seen:<Worker名>` | updater、updater loader | 検出したバージョンと日時 |
 
 nexusとupdaterの取得元は、KVではなくデプロイ時の設定で指定します。
@@ -73,7 +75,7 @@ nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き込�
 5. 成果物の `manifest`(コマンドや権限)をnexusに登録する。IDはWorkerの名前になり、URLと公開鍵はupdaterが設定する
 6. nexusに `SERVICE_<Workerの名前>` というservice bindingを追加する。このbindingは、nexusを更新しても引き継がれる
 
-利用者は追加する前に内容を確認しているため、追加したサービスは承認なしで有効になります。更新によって権限が変わった場合も、承認は求めません。利用者がnexusの画面で却下すると無効になり、更新しても無効のままです。追加に失敗した場合は、作成したリソースとnexusへの登録を削除し、失敗した理由を結果に記録します。
+利用者は追加する前に内容を確認しているため、追加したサービスは承認なしで有効になります。ただし、更新によって権限が増える場合は、利用者がnexusの画面で同意するまで更新を保留し、現在のバージョンで動作し続けます。利用者がnexusの画面で却下すると無効になり、更新しても無効のままです。追加に失敗した場合は、作成したリソースとnexusへの登録を削除し、失敗した理由を結果に記録します。
 
 ## 使えるリソース
 

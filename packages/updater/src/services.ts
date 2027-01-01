@@ -14,9 +14,10 @@ import {
   textBindings,
   uploadWorker,
 } from "hiyocord-shared/provision";
-import type { PublicTarget, Release, ServiceTarget, Source, Step, UpdaterEnv } from "hiyocord-shared/types";
+import type { Permission, PublicTarget, Release, ServiceTarget, Source, Step, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY } from "hiyocord-shared/update";
 import { bindServices, discardManifest, fetchPublicKey, getConfigurableVersion, registerManifest } from "./nexus.ts";
+import { findAdded, readGranted } from "./permissions.ts";
 import { readRequest } from "./requests.ts";
 import { update } from "./update.ts";
 
@@ -63,9 +64,30 @@ export async function readService(env: UpdaterEnv, nexus: PublicTarget, name: st
 const register = (env: UpdaterEnv, nexus: PublicTarget, service: ServiceTarget, release: Release, step: Step) =>
   step.do("register", WAIT_FOR_KV, () => registerManifest(env, nexus, service, release));
 
-/** サービスを更新し、新しいバージョンのコマンドや権限をnexusに登録する */
-export const updateService = (env: UpdaterEnv, nexus: PublicTarget, service: ServiceTarget, step: Step) =>
-  update(env, service, step, { afterPromote: (release) => register(env, nexus, service, release, step) });
+/**
+ * サービスを更新し、新しいバージョンのコマンドや権限をnexusに登録する。
+ * 権限が増える場合は、利用者が同意するまで、現在のバージョンのまま更新を保留する
+ * @param consented 利用者が追加で同意した権限
+ */
+export const updateService = (
+  env: UpdaterEnv,
+  nexus: PublicTarget,
+  service: ServiceTarget,
+  step: Step,
+  consented?: Permission[],
+) =>
+  update(env, service, step, {
+    isRequested: consented !== undefined,
+    review: async ({ version, manifest }) => {
+      const granted = await step.do("permissions", RETRY, () => readGranted(env, service.name));
+      const permissions = findAdded([...granted, ...(consented ?? [])], manifest?.permissions ?? []);
+      if (permissions.length === 0) {
+        return undefined;
+      }
+      return { reason: `${version}への更新には、権限の追加への同意が必要です`, pending: { version, permissions } };
+    },
+    afterPromote: (release) => register(env, nexus, service, release, step),
+  });
 
 /** 仮のWorkerを作成し、更新と同じ手順で本体をデプロイする */
 export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: string, step: Step) {

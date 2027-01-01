@@ -19,18 +19,26 @@ const HOUR = 60 * 60 * 1000;
 
 /** 新しいバージョンがなければ、更新しない理由(skipped)を返す */
 export type Found =
-  { skipped: string; installed?: string } | { skipped?: undefined; release: Release; current: string };
+  | { skipped: string; installed?: string }
+  | { skipped?: undefined; installed?: string; release: Release; current: string };
 
-export async function findUpdate(env: Env, target: Target): Promise<Found> {
+interface FindOptions {
+  /** 利用者が更新を指示した場合は、自動更新の停止と延期の設定に従わない */
+  isRequested?: boolean;
+}
+
+export async function findUpdate(env: Env, target: Target, { isRequested }: FindOptions = {}): Promise<Found> {
   const release = await downloadRelease(target);
   const current = await getActiveVersion(env, target.name);
   const installed = current.annotations?.["workers/tag"];
   let skipped = installed ? reasonToSkip(installed, release.version) : undefined;
-  skipped ??= await reasonToWait(env, target, release);
+  if (!isRequested) {
+    skipped ??= await reasonToWait(env, target, release);
+  }
   if (skipped) {
     return { installed, skipped };
   }
-  return { release, current: current.id };
+  return { installed, release, current: current.id };
 }
 
 function reasonToSkip(installed: string, next: string) {

@@ -9,7 +9,15 @@ import {
   type WorkerVersion,
 } from "hiyocord-shared/cloudflare";
 import { downloadFiles, listMigrations, sha256 } from "hiyocord-shared/github";
-import type { PublicTarget, Release, ResourceBinding, Step, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
+import type {
+  PendingUpdate,
+  PublicTarget,
+  Release,
+  ResourceBinding,
+  Step,
+  UpdateResult,
+  UpdaterEnv,
+} from "hiyocord-shared/types";
 import { deploy, type Found, findUpdate, RETRY, uploadVersion } from "hiyocord-shared/update";
 import { createResources, deleteResources, migrate, registerTriggers } from "./resources.ts";
 
@@ -34,9 +42,18 @@ interface Assets {
   index: string;
 }
 
+interface Held {
+  reason: string;
+  pending: PendingUpdate;
+}
+
 interface UpdateOptions {
   /** 確認済みの成果物。省略すると、配布中の最新のものを探す */
   release?: Release;
+  /** 利用者が更新を指示した */
+  isRequested?: boolean;
+  /** 更新を保留する場合は、その理由を返す */
+  review?: (release: Release) => Promise<Held | undefined>;
   /** 切り替えた直後の処理。失敗したら前のバージョンに戻す */
   afterPromote?: (release: Release) => Promise<void>;
 }
@@ -48,18 +65,22 @@ export async function update(
   env: UpdaterEnv,
   target: PublicTarget,
   step: Step,
-  { release: requested, afterPromote }: UpdateOptions = {},
+  { release: requested, isRequested, review, afterPromote }: UpdateOptions = {},
 ): Promise<UpdateResult> {
   const found = await step.do("check", RETRY, async (): Promise<Found> => {
     if (requested) {
       return { release: requested, current: (await getActiveVersion(env, target.name)).id };
     }
-    return findUpdate(env, target);
+    return findUpdate(env, target, { isRequested });
   });
   if (found.skipped !== undefined) {
     return { updated: false, version: found.installed, reason: found.skipped };
   }
   const { release, current } = found;
+  const held = await review?.(release);
+  if (held) {
+    return { updated: false, version: found.installed, ...held };
+  }
   if (!release.health_path) {
     throw new NonRetryableError("health_pathがないため、動作を確認できません");
   }
