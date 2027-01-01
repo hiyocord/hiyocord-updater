@@ -1,7 +1,7 @@
 /** サービスを追加し、更新する */
 import type { WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { getActiveVersion, messageOf } from "hiyocord-shared/cloudflare";
+import { getActiveVersion, getVersion, messageOf } from "hiyocord-shared/cloudflare";
 import { downloadRelease } from "hiyocord-shared/github";
 import {
   createKeyPair,
@@ -16,8 +16,16 @@ import {
 } from "hiyocord-shared/provision";
 import type { Permission, PublicTarget, Release, ServiceTarget, Source, Step, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY } from "hiyocord-shared/update";
+import { checkReserved, findMissing, RESERVED, toLabels } from "./inputs.ts";
 import type { Versions } from "./log.ts";
-import { bindServices, discardManifest, fetchPublicKey, getConfigurableVersion, registerManifest } from "./nexus.ts";
+import {
+  bindServices,
+  discardManifest,
+  fetchPublicKey,
+  getConfigurableVersion,
+  NEXUS_MESSAGES,
+  registerManifest,
+} from "./nexus.ts";
 import { findAdded, readGranted } from "./permissions.ts";
 import { readRequest } from "./requests.ts";
 import { update } from "./update.ts";
@@ -25,9 +33,6 @@ import { update } from "./update.ts";
 // 取得元は、後から差し替えられないように、KVではなくサービスのWorkerに保存する
 const SOURCE = "HIYOCORD_SOURCE";
 const PUBLIC_KEY = "HIYOCORD_PUBLIC_KEY";
-
-// updaterが設定する値の名前
-const RESERVED = /^(HIYOCORD_.*|NEXUS_URL|NEXUS_PUBLIC_KEY)$/;
 
 const MAX_WORKER_NAME = 63;
 const MAX_READY_CHECKS = 8;
@@ -67,7 +72,7 @@ const register = (env: UpdaterEnv, nexus: PublicTarget, service: ServiceTarget, 
 
 /**
  * サービスを更新し、新しいバージョンのコマンドや権限をnexusに登録する。
- * 権限が増える場合は、利用者が同意するまで、現在のバージョンのまま更新を保留する
+ * 権限か必須の入力が増える場合は、利用者が同意または入力するまで、現在のバージョンのまま更新を保留する
  * @param options.consented 利用者が追加で同意した権限。利用者が更新を指示していない場合は省略する
  */
 export const updateService = (
@@ -80,13 +85,29 @@ export const updateService = (
   update(env, service, step, {
     isRequested: consented !== undefined,
     onStart,
-    review: async ({ version, manifest }) => {
+    review: async (release, current) => {
+      const { version, manifest } = release;
+      checkReserved(release);
       const granted = await step.do("permissions", RETRY, () => readGranted(env, service.name));
       const permissions = findAdded([...granted, ...(consented ?? [])], manifest?.permissions ?? []);
-      if (permissions.length === 0) {
+      const inputs = await step.do("inputs", RETRY, async () => {
+        if (findMissing(release, () => false).length === 0) {
+          return [];
+        }
+        const { bindings } = await getVersion(env, service.name, current);
+        return findMissing(release, (name) => bindings.some((it) => it.name === name));
+      });
+      const needs = [
+        ...(permissions.length > 0 ? ["権限の追加への同意"] : []),
+        ...(inputs.length > 0 ? [`入力(${toLabels(inputs)})`] : []),
+      ];
+      if (needs.length === 0) {
         return undefined;
       }
-      return { reason: `${version}への更新には、権限の追加への同意が必要です`, pending: { version, permissions } };
+      return {
+        reason: `${version}への更新には、${needs.join("と")}が必要です`,
+        pending: { version, permissions, inputs: inputs.map(({ name, label = name }) => ({ name, label })) },
+      };
     },
     afterPromote: (release) => register(env, nexus, service, release, step),
   });
@@ -98,7 +119,7 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
     if (await findWorker(env, name)) {
       throw new NonRetryableError(`「${name}」というWorkerが既にあります`);
     }
-    await getConfigurableVersion(env, nexus);
+    await getConfigurableVersion(env, nexus.name, NEXUS_MESSAGES);
   });
 
   let workerId: string | undefined;
@@ -166,15 +187,10 @@ async function checkRequest(env: UpdaterEnv, nexus: PublicTarget, key: string) {
   }
 
   const release = await downloadRelease(source);
-  const { inputs = [], worker } = release;
-  const reserved = [...worker.bindings, ...inputs].find((it) => RESERVED.test(it.name));
-  if (reserved) {
-    throw new NonRetryableError(`${reserved.name}という名前は使えません`);
-  }
-  const missing = inputs.filter((it) => it.required !== false && !values[it.name]);
+  checkReserved(release);
+  const missing = findMissing(release, (input) => Boolean(values[input]));
   if (missing.length > 0) {
-    const labels = missing.map((it) => it.label ?? it.name).join("、");
-    throw new NonRetryableError(`入力が足りません: ${labels}`);
+    throw new NonRetryableError(`入力が足りません: ${toLabels(missing)}`);
   }
 
   return { source, name, release };

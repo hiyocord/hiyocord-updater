@@ -38,6 +38,8 @@ const isInput = (value: unknown) =>
   isObject(value) &&
   isName(value.name) &&
   isOptional(value.label, isString) &&
+  isOptional(value.help, isString) &&
+  isOptional(value.secret, (it) => typeof it === "boolean") &&
   isOptional(value.required, (it) => typeof it === "boolean");
 
 const WORKER_CHECKS: Record<string, (value: unknown) => boolean> = {

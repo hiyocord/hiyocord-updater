@@ -7,8 +7,10 @@ import {
   messageOf,
   scriptPath,
   type WorkerVersion,
+  workersPath,
 } from "hiyocord-shared/cloudflare";
 import { downloadFiles, listMigrations, sha256 } from "hiyocord-shared/github";
+import { deleteIfExists } from "hiyocord-shared/provision";
 import type {
   PendingUpdate,
   PublicTarget,
@@ -54,8 +56,8 @@ interface UpdateOptions {
   release?: Release;
   /** 利用者が更新を指示した */
   isRequested?: boolean;
-  /** 更新を保留する場合は、その理由を返す */
-  review?: (release: Release) => Promise<Held | undefined>;
+  /** 更新を保留する場合は、その理由を返す。currentは、現在のバージョンのID */
+  review?: (release: Release, current: string) => Promise<Held | undefined>;
   /** 更新を開始する直前に、更新前後のバージョンを伝える */
   onStart?: (versions: Versions) => void;
   /** 切り替えた直後の処理。失敗したら前のバージョンに戻す */
@@ -81,7 +83,7 @@ export async function update(
     return { updated: false, version: found.installed, reason: found.skipped };
   }
   const { release, current } = found;
-  const held = await review?.(release);
+  const held = await review?.(release, current);
   if (held) {
     return { updated: false, version: found.installed, ...held };
   }
@@ -96,12 +98,14 @@ export async function update(
   }
   const { bindings } = await step.do("current", RETRY, () => getVersion(env, target.name, current));
   const created: ResourceBinding[] = [];
+  const uploaded: string[] = [];
   let warning: string | undefined;
   try {
     await createResources(env, target.name, release, bindings, step, (it) => created.push(it));
     let version = await step.do("code", RETRY, () =>
       uploadVersion(env, target, release, { assetsToken: assets?.token, created }),
     );
+    uploaded.push(version);
     await migrateDatabases(env, target, release, [...bindings, ...created], step);
     // 0%でデプロイすると、利用者には前のバージョンが応答したまま、新しいバージョンだけを指定して呼び出せる
     await step.do("stage", RETRY, () => deploy(env, target, { [current]: 100, [version]: 0 }));
@@ -111,6 +115,7 @@ export async function update(
       checkMissing(release, bindings, missing);
       const result = await setUp(env, target, release, version, missing, step);
       version = result.version;
+      uploaded.push(version);
       if (!result.isClean) {
         warning = "セットアップに使った一時的なWorkerを削除できませんでした";
       }
@@ -129,6 +134,12 @@ export async function update(
     await step.do("restore", RETRY, () => deploy(env, target, { [current]: 100 }));
     const notes = ["前のバージョンに戻しました"];
     try {
+      // 残っていると、次の設定の変更や更新が、失敗したバージョンの設定を引き継ぐ
+      await step.do("delete-versions", RETRY, () => deleteVersions(env, target.name, uploaded));
+    } catch {
+      notes.push("更新に失敗したバージョンを削除できませんでした");
+    }
+    try {
       await step.do("delete-resources", RETRY, () => deleteResources(env, created));
     } catch {
       notes.push(`作成途中のリソースを削除できませんでした: ${created.map((it) => it.name).join("、")}`);
@@ -136,6 +147,12 @@ export async function update(
     throw new NonRetryableError(`${messageOf(e)}(${notes.join("。")})`);
   }
   return { updated: true, version: release.version, ...(warning && { warning }) };
+}
+
+async function deleteVersions(env: UpdaterEnv, name: string, versions: string[]) {
+  for (const version of versions) {
+    await deleteIfExists(env, `${workersPath(env)}/${name}/versions/${version}`);
+  }
 }
 
 /** 切り替える前に行うので、前のバージョンも動き続けるSQLに限る。失敗しても元に戻せない */
@@ -166,7 +183,7 @@ interface HealthCheck {
 }
 
 /** @returns サービスが足りないと応答した値の名前。なければ、切り替えられる */
-async function waitUntilHealthy(step: Step, name: string, check: HealthCheck) {
+export async function waitUntilHealthy(step: Step, name: string, check: HealthCheck) {
   let problem: string | undefined;
   for (let i = 1; i <= MAX_HEALTH_CHECKS; i++) {
     // デプロイが反映されるまでは、前のバージョンが応答することがある

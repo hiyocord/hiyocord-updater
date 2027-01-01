@@ -12,8 +12,9 @@ const MAX_UNPACKED_SIZE = 50 * MB;
 
 export type Files = Map<string, Uint8Array<ArrayBuffer>>;
 
-export async function downloadRelease(source: Source): Promise<Release> {
-  const version = await findLatestVersion(source);
+/** @param installed 取得するバージョン。省略すると、最も新しい安定版を取得する */
+export async function downloadRelease(source: Source, installed?: string): Promise<Release> {
+  const version = installed ?? (await findLatestVersion(source));
   const json = await get(assetPath(source, version, "release.json"), MAX_TEXT_SIZE);
   return parseRelease(new TextDecoder().decode(json), source, version);
 }

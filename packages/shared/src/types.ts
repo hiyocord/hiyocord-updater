@@ -50,6 +50,15 @@ export type Permission =
   // パスごとの、使えるHTTPメソッド
   | { type: "DISCORD_API_SCOPE"; scopes: Record<string, string[]> };
 
+/** 利用者に入力してもらう値 */
+export interface Input {
+  name: string;
+  label?: string;
+  help?: string;
+  secret?: boolean;
+  required?: boolean;
+}
+
 /** 成果物に付けるrelease.json */
 export interface Release {
   schema_version: 1;
@@ -73,8 +82,7 @@ export interface Release {
   bundle: { sha256: string };
   /** nexusに登録するコマンドや権限 */
   manifest?: { permissions?: Permission[] } & Record<string, unknown>;
-  /** 利用者に入力してもらう値 */
-  inputs?: { name: string; label?: string; required?: boolean }[];
+  inputs?: Input[];
 }
 
 /** Cloudflareを操作するための設定 */
@@ -106,13 +114,28 @@ export interface UpdaterEnv extends WorkflowEnv {
 export type UpdateParams =
   | { type: "nexus" }
   | { type: "service"; name: string /** 利用者が追加で同意した権限 */; consented?: Permission[] }
-  | { type: "install"; name: string; key: string };
+  | { type: "install"; name: string; key: string }
+  | {
+      type: "configure";
+      name: string;
+      /** 値を書き込んだKVのキー */
+      key: string;
+      /** 値を設定した後に更新する場合は、利用者が追加で同意した権限。なければ空にする */
+      consented?: Permission[];
+    };
 
-/** 利用者の同意を待っている更新 */
+/** nexusの画面に表示する、サービスの設定 */
+export interface ServiceSettings {
+  inputs: (Required<Input> & { configured: boolean })[];
+}
+
+/** 利用者の同意か入力を待っている更新 */
 export interface PendingUpdate {
   version: string;
   /** 増える権限 */
   permissions: Permission[];
+  /** 入力が必要な値 */
+  inputs?: { name: string; label: string }[];
 }
 
 export type UpdateResult = (

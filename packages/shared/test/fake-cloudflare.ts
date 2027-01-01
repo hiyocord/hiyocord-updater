@@ -13,6 +13,8 @@ interface Version {
 
 interface FakeWorker {
   tags: string[];
+  /** 作成したバージョンの数。削除しても、同じIDは使わない */
+  created: number;
   versions: Version[];
   /** 新しい順 */
   deployments: DeployedVersion[][];
@@ -59,7 +61,7 @@ export class FakeCloudflare {
   }
 
   addWorker(name: string, tag?: string, bindings: Binding[] = []) {
-    const worker: FakeWorker = { tags: [], versions: [], deployments: [] };
+    const worker: FakeWorker = { tags: [], created: 0, versions: [], deployments: [] };
     this.workers.set(name, worker);
     if (tag) {
       this.deploy(worker, this.addVersion(worker, { tag, bindings }));
@@ -68,7 +70,8 @@ export class FakeCloudflare {
   }
 
   addVersion(worker: FakeWorker, version: Omit<Version, "id">) {
-    const id = `v${worker.versions.length + 1}`;
+    worker.created++;
+    const id = `v${worker.created}`;
     worker.versions.push({ id, ...version });
     return id;
   }
@@ -204,7 +207,8 @@ export class FakeCloudflare {
       return NOT_FOUND;
     }
     if (method === "DELETE") {
-      return this.workers.delete(name);
+      worker.versions = worker.versions.filter((it) => it.id !== versionId);
+      return versionId ? {} : this.workers.delete(name);
     }
     if (method === "GET" && !versionId) {
       return { id: name, tags: worker.tags, subdomain: { url: `https://${name}.example` } };

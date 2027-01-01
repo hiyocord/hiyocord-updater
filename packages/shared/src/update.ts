@@ -148,7 +148,7 @@ export async function recorded<T extends object>(
   env: Env,
   step: Step,
   name: string,
-  kind: "status" | "install",
+  kind: "status" | "install" | "configure",
   run: () => Promise<T>,
 ) {
   const write = (result: object) =>

@@ -31,7 +31,9 @@ export async function createFakeGitHub({ id, repository }: Source, { bundle, rel
   // 古いバージョンとプレリリースは、選ばれないはず
   const tags = ["0.0.9", version, "99.0.0-beta.1"].map((it) => pktLine(`${"0".repeat(40)} refs/tags/${id}@${it}\n`));
   const download = `/${repository}/releases/download/${id}@${version}`;
+  const installed = { ...json, version: "0.1.0", inputs: [] };
   const files: Record<string, BodyInit> = {
+    [`/${repository}/releases/download/${id}@0.1.0/release.json`]: JSON.stringify(installed),
     [`/${repository}.git/git-upload-pack`]: `${tags.join("")}0000`,
     [`${download}/release.json`]: JSON.stringify(json),
     [`${download}/bundle.tar.gz`]: content,

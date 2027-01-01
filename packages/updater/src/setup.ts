@@ -5,6 +5,7 @@ import { api, getVersion, type WorkerVersion, workersPath } from "hiyocord-share
 import { createWorker, deleteIfExists, deleteWorker, findWorker, uploadWorker } from "hiyocord-shared/provision";
 import type { Release, Step, Target, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY } from "hiyocord-shared/update";
+import { toLabels } from "./inputs.ts";
 import { toResourceName, uniqueName, workflowPath } from "./resources.ts";
 import runnerCode from "./setup-runner.js?raw";
 
@@ -28,9 +29,9 @@ export function checkMissing({ worker, inputs = [] }: Release, current: WorkerVe
   if (existing.length > 0) {
     throw new NonRetryableError(`設定済みの値が足りないと応答しました: ${existing.join("、")}`);
   }
-  const labels = inputs.filter((it) => missing.includes(it.name)).map((it) => it.label ?? it.name);
-  if (labels.length > 0) {
-    throw new NonRetryableError(`入力が足りません: ${labels.join("、")}`);
+  const needed = inputs.filter((it) => missing.includes(it.name));
+  if (needed.length > 0) {
+    throw new NonRetryableError(`入力が足りません: ${toLabels(needed)}`);
   }
   const unknown = missing.filter(
     (name) => !worker.bindings.some((it) => it.type === "secret_text" && it.name === name),
