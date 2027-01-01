@@ -1,15 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
-const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-const source = {
-  id: "app",
-  base: "https://github.com/someone/app/releases/download",
-  channel: "app-stable",
-  publicKey: publicKey.export({ format: "der", type: "spki" }).toString("base64"),
-};
+const source = { id: "app", repository: "someone/app" };
 
 export default defineConfig({
   plugins: [
@@ -31,7 +24,6 @@ export default defineConfig({
           TARGETS: JSON.stringify([{ ...source, name: "nexus", url: "https://nexus.example" }]),
           TARGET: JSON.stringify({ ...source, name: "nexus-updater" }),
           SOURCE: source,
-          SIGNING_KEY: privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
           BUNDLE: execFileSync("tar", ["--format=ustar", "-czf", "-", "-C", "test/fixture", "assets", "worker"]).toString("base64"),
         },
       },

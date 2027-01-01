@@ -4,13 +4,12 @@ import { env as workerEnv } from "cloudflare:workers";
 import { vi } from "vitest";
 import type { LoaderEnv, Release, Source, UpdateParams, UpdaterEnv, WorkerVersion } from "../src/types.ts";
 
-export const env = workerEnv as unknown as Required<UpdaterEnv & LoaderEnv> & { LOAD: Workflow; SOURCE: Source; SIGNING_KEY: string; BUNDLE: string };
+export const env = workerEnv as unknown as Required<UpdaterEnv & LoaderEnv> & { LOAD: Workflow; SOURCE: Source; BUNDLE: string };
 const bytes = (base64: string) => Buffer.from(base64, "base64");
 
 interface Options {
   /** 配布中の成果物で、変えたい項目 */
   release?: Partial<Release>;
-  signature?: string;
   bundle?: string;
   /** 配置済みのnexusとupdaterの版 */
   installed?: string;
@@ -24,7 +23,7 @@ interface Worker {
   deployments: { version_id: string; percentage: number }[][];
 }
 
-export async function fakeCloudflare({ release = {}, signature, bundle = env.BUNDLE, installed = "0.1.0", health = (version_id) => Response.json({ version_id }) }: Options = {}) {
+export async function fakeCloudflare({ release = {}, bundle = env.BUNDLE, installed = "0.1.0", health = (version_id) => Response.json({ version_id }) }: Options = {}) {
   const payload = JSON.stringify({
     schema_version: 1,
     id: "app",
@@ -34,10 +33,8 @@ export async function fakeCloudflare({ release = {}, signature, bundle = env.BUN
     bundle: { sha256: Buffer.from(await crypto.subtle.digest("SHA-256", bytes(env.BUNDLE))).toString("hex") },
     ...release,
   });
-  const key = await crypto.subtle.importKey("pkcs8", bytes(env.SIGNING_KEY), "Ed25519", false, ["sign"]);
   const files: Record<string, BodyInit> = {
     "release.json": payload,
-    "release.json.sig": signature ?? Buffer.from(await crypto.subtle.sign("Ed25519", key, Buffer.from(payload))).toString("base64"),
     "bundle.tar.gz": bytes(bundle),
   };
 

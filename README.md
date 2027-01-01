@@ -7,7 +7,7 @@ Cloudflareに置いたhiyocordを、自動で更新します。次の2つのWork
 | updater | nexusと各サービスを更新する。nexusから依頼を受けて、サービスを追加する |
 | updater loader | 最新のupdaterを配置する |
 
-- 署名を確かめた新しい版だけを入れます。
+- GitHub Releasesで配布中の、新しい版だけを入れます。
 - 動作を確認してから切り替え、動かなければ前の版に戻します(nexusとサービス)。
 - どちらのWorkerも公開URLを持ちません。
 

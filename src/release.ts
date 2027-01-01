@@ -1,4 +1,4 @@
-/** 署名付きの成果物を取得し、Workerの新しい版としてアップロードする。updater loaderとupdaterが共有する */
+/** GitHub Releasesの成果物を取得し、Workerの新しい版としてアップロードする。updater loaderとupdaterが共有する */
 import type { WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import type { BaseEnv, Deployments, Release, Source, Target, WorkerVersion } from "./types.ts";
@@ -53,7 +53,7 @@ function reasonToSkip(installed: string, next: string) {
 
 /**
  * nexusの画面で変えられる設定。nexusとは、このKVだけでやり取りする。
- * ここで変えられるのは、更新を止めるか遅らせることだけ。更新対象、取得元、公開鍵は配置するときに決める
+ * ここで変えられるのは、更新を止めるか遅らせることだけ。更新対象と取得元は配置するときに決める
  */
 async function readSettings(env: BaseEnv) {
   const settings = await env.KV?.get<{ paused?: unknown; delay_hours?: unknown }>("updater:settings", "json");
@@ -91,29 +91,24 @@ export async function record(env: BaseEnv, target: { name: string }, result: { o
   await env.KV?.put(`updater:${kind}:${target.name}`, JSON.stringify({ at: Date.now(), ...result, error }));
 }
 
-/** 署名を検証したrelease.jsonを返す */
-export async function downloadRelease({ id, base, channel, publicKey }: Source): Promise<Release> {
-  const [payload, signature] = await Promise.all([get(`${base}/${channel}/release.json`), get(`${base}/${channel}/release.json.sig`)]);
-  const key = await crypto.subtle.importKey("spki", Buffer.from(publicKey, "base64"), "Ed25519", false, ["verify"]);
-  const signed = await crypto.subtle.verify("Ed25519", key, Buffer.from(new TextDecoder().decode(signature), "base64"), payload);
-  if (!signed) throw new NonRetryableError("署名が正しくありません");
-
-  const release: Release = JSON.parse(new TextDecoder().decode(payload));
+/** 配布中の版のrelease.jsonを返す */
+export async function downloadRelease({ id, repository }: Source): Promise<Release> {
+  const release: Release = JSON.parse(new TextDecoder().decode(await get(`${repository}/releases/latest/download/release.json`)));
   if (release.schema_version !== 1 || release.id !== id) throw new NonRetryableError("対象と違う成果物です");
   return release;
 }
 
-/** 検証済みのrelease.jsonとハッシュが一致する成果物だけを展開する */
-export async function downloadFiles({ base }: Source, { id, version, bundle: { sha256: expected } }: Release) {
-  const bundle = await get(`${base}/${id}@${version}/bundle.tar.gz`);
+/** release.jsonとハッシュが一致する成果物だけを展開する */
+export async function downloadFiles({ repository }: Source, { id, version, bundle: { sha256: expected } }: Release) {
+  const bundle = await get(`${repository}/releases/download/${id}@${version}/bundle.tar.gz`);
   if ((await sha256(bundle)) !== expected) throw new NonRetryableError("bundle.tar.gzのハッシュが一致しません");
   const tar = await new Response(new Blob([bundle]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   return readTar(new Uint8Array(tar));
 }
 
-async function get(url: string) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  if (!res.ok) throw new Error(`${url.split("/").at(-1)}を取得できません (${res.status})`);
+async function get(path: string) {
+  const res = await fetch(`https://github.com/${path}`, { signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`${path.split("/").at(-1)}を取得できません (${res.status})`);
   return new Uint8Array(await res.arrayBuffer());
 }
 

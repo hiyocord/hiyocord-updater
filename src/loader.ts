@@ -1,6 +1,6 @@
 /**
  * updater loader。最新のupdaterを配置するWorkflow。
- * 自分自身は自動更新できないので、ここには署名の確認と配置だけを置き、ほかの機能はupdaterに入れる。
+ * 自分自身は自動更新できないので、ここには取得と配置だけを置き、ほかの機能はupdaterに入れる。
  * updaterが壊れていても動くので、直した版が公開されれば自動で復旧する
  */
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";

@@ -39,7 +39,6 @@ test.each([
 });
 
 test.each([
-  ["署名が違う", { signature: btoa("x".repeat(64)) }, /署名/],
   ["ハッシュが違う", { bundle: btoa("evil") }, /ハッシュ/],
   ["別の製品", { release: { id: "other" } }, /対象と違う/],
   ["動作を確かめられない", { release: { health_path: undefined } }, /動作を確かめる方法がない/],
@@ -80,11 +79,11 @@ test.each([
   expect(await record("status:nexus")).toMatchObject(expected);
 });
 
-test("updater loaderは、署名の正しいupdaterだけを配置する", async () => {
+test("updater loaderは、正しいupdaterだけを配置する", async () => {
   const load = () => run(env.LOAD, () => env.LOAD.create());
-  const { writes } = await fakeCloudflare({ signature: btoa("x".repeat(64)) });
+  const { writes } = await fakeCloudflare({ release: { id: "other" } });
   await load();
-  expect((await record("status:nexus-updater"))?.error).toMatch(/署名/);
+  expect((await record("status:nexus-updater"))?.error).toMatch(/対象と違う/);
   expect(writes).toEqual([]);
 
   const { workers } = await fakeCloudflare();

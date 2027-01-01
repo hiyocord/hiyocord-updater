@@ -13,22 +13,18 @@ export interface Target extends Source {
 /** URLを持つ更新対象 */
 export type PublicTarget = Target & { url: string };
 
-/** サービス。servicePublicKeyはnexusがサービスを確かめる鍵で、成果物の署名を確かめるpublicKeyとは別のもの */
+/** サービス。servicePublicKeyは、nexusがサービスを確かめる鍵 */
 export type ServiceTarget = PublicTarget & { servicePublicKey: string };
 
 /** 成果物の取得元 */
 export interface Source {
   /** 成果物のID */
   id: string;
-  /** GitHub Releasesのダウンロード先 */
-  base: string;
-  /** 配布中の版を示すReleaseのタグ */
-  channel: string;
-  /** 署名を確かめる公開鍵 */
-  publicKey: string;
+  /** GitHubのリポジトリ。「所有者/名前」。Latestと付いたReleaseを使う */
+  repository: string;
 }
 
-/** 署名付きで配布されるrelease.json */
+/** 成果物に付けるrelease.json */
 export interface Release {
   schema_version: 1;
   id: string;

@@ -50,10 +50,10 @@ test("サービスが動かなければ、作ったものを消す", async () =>
 });
 
 test.each([
-  ["取得元がGitHubでない", { base: "https://evil.example" }, /取得元/],
-  ["チャンネルの形式が違う", { channel: "../x" }, /取得元/],
+  ["取得元の形式が違う", { repository: "https://evil.example/a" }, /取得元/],
+  ["取得元が親をたどる", { repository: "someone/.." }, /取得元/],
   ["IDの形式が違う", { id: "Bad/Id" }, /ID/],
-  ["公開鍵が違う", { publicKey: "MCowBQYDK2VwAyEAcqrWI92Yaxiy4b2lpJeCZQVpFT0fcq4VmDn1l0wUZQs=" }, /署名/],
+  ["取得元の成果物が別の製品", { id: "other" }, /対象と違う/],
 ])("%s依頼は受け付けない", async (_name, source, message) => {
   const { writes } = await fakeCloudflare();
   expect((await request({ source: { ...env.SOURCE, ...source } }))?.error).toMatch(message);

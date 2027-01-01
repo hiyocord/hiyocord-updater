@@ -33,12 +33,11 @@ npx wrangler login
     "ACCOUNT_ID": "<アカウントID>",
     "SELF": "hiyocord-updater",
     "CAN_INSTALL": "1",
-    "TARGETS": "[{\"name\":\"hiyocord-nexus\",\"url\":\"<nexusのURL>\",\"id\":\"hiyocord-nexus\",\"base\":\"https://github.com/hiyocord/hiyocord-nexus/releases/download\",\"channel\":\"hiyocord-nexus-stable\",\"publicKey\":\"<nexusの公開鍵>\"}]"
+    "TARGETS": "[{\"name\":\"hiyocord-nexus\",\"url\":\"<nexusのURL>\",\"id\":\"hiyocord-nexus\",\"repository\":\"hiyocord/hiyocord-nexus\"}]"
   }
 }
 ```
 
-- `TARGETS` の取得元と公開鍵は、[releases.json](../releases.json)の `nexus` にあります。
 - `SELF` は `name` と同じ値にします。
 - 変数とbindingは、すべて設定します。足りないと、updater loaderがupdaterを入れ替えられません。
 
@@ -63,7 +62,7 @@ npx wrangler workflows instances describe hiyocord-updater latest --config updat
 ## 3. updater loaderを配置する
 updaterを自分で更新する場合は、不要です。
 
-`loader.json` を作ります。取得元と公開鍵は、[releases.json](../releases.json)の `updater` にあります。**updaterの配布はまだ始まっていないので、公開鍵が書かれるまでこの手順は使えません。**
+`loader.json` を作ります。**updaterの配布はまだ始まっていないので、最初のReleaseが出るまでこの手順は使えません。**
 
 ```json
 {
@@ -79,7 +78,7 @@ updaterを自分で更新する場合は、不要です。
   ],
   "vars": {
     "ACCOUNT_ID": "<アカウントID>",
-    "TARGET": "{\"name\":\"hiyocord-updater\",\"id\":\"hiyocord-updater\",\"base\":\"https://github.com/hiyocord/hiyocord-updater/releases/download\",\"channel\":\"hiyocord-updater-stable\",\"publicKey\":\"<updaterの公開鍵>\"}"
+    "TARGET": "{\"name\":\"hiyocord-updater\",\"id\":\"hiyocord-updater\",\"repository\":\"hiyocord/hiyocord-updater\"}"
   }
 }
 ```

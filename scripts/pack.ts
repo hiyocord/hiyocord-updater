@@ -10,12 +10,11 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import releases from "../releases.json" with { type: "json" };
 
 const [outDir] = process.argv.slice(2);
 if (!outDir) throw new Error("Usage: pack.ts <outDir>");
 
-const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+const { name, version } = JSON.parse(readFileSync("package.json", "utf8"));
 const MAIN_MODULE = "updater.js";
 
 const staging = mkdtempSync(join(tmpdir(), "release-"));
@@ -29,7 +28,7 @@ try {
   const bundle = gzipSync(tar, { level: 9 });
   const release = {
     schema_version: 1,
-    id: releases.updater.id,
+    id: name,
     version,
     commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     worker: {
@@ -37,7 +36,7 @@ try {
       compatibility_date: "2026-08-20",
       compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"],
       // 配置したときの設定を引き継ぐ。ここに足すと、配置済みの利用者には自動で入らなくなる
-      bindings: ["ACCOUNT_ID", "TARGETS", "SELF", "CAN_INSTALL", "UPDATE", "KV"].map((name) => ({ type: "inherit", name })),
+      bindings: ["ACCOUNT_ID", "TARGETS", "SELF", "CAN_INSTALL", "UPDATE", "KV"].map((binding) => ({ type: "inherit", name: binding })),
     },
     bundle: { file: "bundle.tar.gz", size: bundle.length, sha256: createHash("sha256").update(bundle).digest("hex") },
   };

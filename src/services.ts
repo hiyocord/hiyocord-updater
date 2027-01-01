@@ -5,7 +5,7 @@ import { api, ApiError, downloadRelease, findActive, messageOf, RETRY, scriptPat
 import type { Deployments, InstallRequest, PublicTarget, Release, ServiceTarget, Source, Step, UpdateResult, UpdaterEnv, WorkerVersion } from "./types.ts";
 
 const REQUEST_PREFIX = "updater:request:";
-/** サービスの取得元と公開鍵。KVではなく、Worker自身の設定に残す */
+/** サービスの取得元。KVではなく、Worker自身の設定に残す */
 const SOURCE_BINDING = "HIYOCORD_SOURCE";
 const PUBLIC_KEY_BINDING = "HIYOCORD_PUBLIC_KEY";
 // KVへの書き込みが、別の場所から見えるようになるまで待つ
@@ -103,14 +103,13 @@ export async function registerManifest(nexus: PublicTarget, service: ServiceTarg
 
 /** 依頼の内容を確かめる。形式の正しくないものは受け付けない */
 function parseRequest(request: InstallRequest, nexus: PublicTarget) {
-  const { id = "", base = "", channel = "", publicKey = "" } = request.source ?? {};
+  const { id = "", repository = "" } = request.source ?? {};
   if (!/^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$/.test(id)) throw new NonRetryableError("サービスのIDが正しくありません");
-  if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/download$/.test(base)) throw new NonRetryableError("取得元が正しくありません");
-  if (!/^[\w.@-]+$/.test(channel) || !/^[A-Za-z0-9+/]+=*$/.test(publicKey)) throw new NonRetryableError("取得元が正しくありません");
+  if (!/^[\w-]+\/(?!\.\.?$)[\w.-]+$/.test(repository)) throw new NonRetryableError("取得元が正しくありません");
   const name = `${nexus.name}-${id}`;
   // workers.devのURLに使える長さの上限
   if (name.length > 63) throw new NonRetryableError(`Workerの名前が長すぎます: ${name}`);
-  return { source: { id, base, channel, publicKey }, name };
+  return { source: { id, repository }, name };
 }
 
 /**

@@ -12,7 +12,8 @@ updaterを別のWorkerが入れ替えるので、壊れたupdaterを配っても
 updaterのトークンは、アカウント内のすべてのWorkerとKVを操作できます。Workerの作成だけを許す権限がないためです。コードの上では、nexusと、自分が作ったWorker(タグ `hiyocord-service:<nexusの名前>`)だけを変更します。
 
 ## 入れる版
-- 署名とハッシュが正しく、今より大きい版だけを入れます。今の版は、Workerの版に付けたタグ(`workers/tag`)で判断します。
+- 取得元のリポジトリで、Latestの付いたReleaseの版を使います。
+- 成果物のハッシュが `release.json` と一致し、今より大きい版だけを入れます。今の版は、Workerの版に付けたタグ(`workers/tag`)で判断します。
 - メジャー更新と、KVなどが増える更新は入れません。
 - 見つけたらすぐに入れます。待ちたい場合は `delay_hours` を設定します。
 
@@ -21,7 +22,7 @@ updaterのトークンは、アカウント内のすべてのWorkerとKVを操�
 
 | ステップ | 内容 |
 |---|---|
-| `check` | `release.json` の署名を検証し、今の版と比べる |
+| `check` | `release.json` を読み、今の版と比べる |
 | `assets` | 管理画面の新しいファイルだけを送る |
 | `code` | Workerのコードを送る。KVなどの設定とSecretは今のものを引き継ぐ |
 | `stage` | 新しい版を**0%で配置**する。利用者には前の版が応答し続ける |
@@ -41,16 +42,24 @@ nexusと共有するKVを使います。nexusは、依頼を置いたことを `
 | `updater:status:<Worker名>` | updater、updater loader | 最後の結果 |
 | `updater:seen:<Worker名>` | updater、updater loader | 見つけた版と日時 |
 
-nexusとupdaterの取得元と公開鍵は、KVではなく配置するときの設定で決めます。
+nexusとupdaterの取得元は、KVではなく配置するときの設定で決めます。
 
 ## サービスの追加
 nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き、`UPDATER.notify()` を呼びます。知らせが届かなかった依頼は、次の定期実行で始めます。
 
-1. 成果物の署名と、必要な入力(`release.json` の `inputs`)が揃っているかを確かめる
+1. 依頼の形式と、必要な入力(`release.json` の `inputs`)が揃っているかを確かめる
 2. サービス用のKVと、`<nexusの名前>-<サービスのID>` という名前のWorkerを作る。既にあるWorkerは変更しない
-3. 署名鍵(`HIYOCORD_*`)、`HIYOCORD_MANIFEST_ID`、`NEXUS_URL`、`NEXUS_PUBLIC_KEY` を設定する
+3. nexusと互いを確かめるための鍵(`HIYOCORD_*`)、`HIYOCORD_MANIFEST_ID`、`NEXUS_URL`、`NEXUS_PUBLIC_KEY` を設定する
 4. nexusの更新と同じ手順で本体を取り込み、動作を確かめる。成果物には `health_path` が必要
 5. 成果物の `manifest`(コマンドや権限)をnexusに登録する。IDはWorkerの名前になり、URLと公開鍵はupdaterが入れる
 6. nexusに `SERVICE_<Workerの名前>` というservice bindingを足す。nexusを更新しても引き継ぐ
 
 サービスは、利用者がnexusの画面で承認するまで使われません。更新で権限が変わると、承認待ちに戻ります。追加に失敗したら、作ったものを消して結果に理由を書きます。
+
+## 成果物
+updaterは、成果物の署名を確かめません。正しい成果物かどうかは、取得元のリポジトリを信頼することで判断します。
+
+配布する側は、次のようにします。
+
+- リポジトリの[immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)を有効にし、公開したファイルを後から差し替えられないようにする
+- `<ID>@<版>` というタグのReleaseに、`release.json` と `bundle.tar.gz` を付け、Latestにする。ほかの製品のReleaseをLatestにしない
