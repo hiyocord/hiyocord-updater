@@ -1,4 +1,4 @@
-/** nexusのWorkerを変更する処理を、同時に1つだけ実行する */
+/** 同じWorkerを変更する処理を、同時に1つだけ実行する */
 import { DurableObject, type WorkflowStepConfig } from "cloudflare:workers";
 import { messageOf } from "hiyocord-shared/cloudflare";
 import type { Step, UpdaterEnv } from "hiyocord-shared/types";
@@ -47,10 +47,13 @@ export class NexusLock extends DurableObject<UpdaterEnv> {
   }
 }
 
-/** このインスタンスが終了するまで、ほかのインスタンスによるnexusの変更を防ぐ */
-export const lockNexus = (env: UpdaterEnv, step: Step, id: string) =>
+/**
+ * このインスタンスが終了するまで、ほかのインスタンスによる変更を防ぐ
+ * @param target 変更する対象。サービスの場合はWorkerの名前、nexusの場合は「nexus」
+ */
+export const lock = (env: UpdaterEnv, step: Step, target: string, id: string) =>
   step.do("lock", WAIT, async () => {
-    if (!(await env.LOCK.getByName("nexus").acquire(id))) {
+    if (!(await env.LOCK.getByName(target).acquire(id))) {
       throw new Error("ほかの更新またはサービスの追加が完了しないため、中止しました");
     }
   });

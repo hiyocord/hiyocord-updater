@@ -1,7 +1,17 @@
 import type { Permission } from "hiyocord-shared/types";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { createFakeGitHub } from "../../shared/test/fake-github.ts";
-import { clearKv, env, fakeInternet, installService, readResult, runUpdater, runWorkflow, updater } from "./fake.ts";
+import {
+  clearKv,
+  env,
+  fakeInternet,
+  installService,
+  type Options,
+  readResult,
+  runUpdater,
+  runWorkflow,
+  updater,
+} from "./fake.ts";
 
 const SERVICE = "nexus-app";
 beforeEach(clearKv);
@@ -34,6 +44,7 @@ test("成果物のマニフェストを、利用者ごとの値に置き換え�
       base_url: `https://${SERVICE}.example`,
       public_key: cloudflare.settings(SERVICE).HIYOCORD_PUBLIC_KEY,
       signature_algorithm: "ed25519",
+      service_version: "0.2.0",
     },
   ]);
 });
@@ -246,30 +257,98 @@ test("同じ依頼は、1回だけ処理する", async () => {
   });
 });
 
+/** 0.1.0のサービスがあり、0.2.0を配布している状態にする */
+const prepare = async (granted: Permission[] = [], requested: Permission[] = [], options: Options = {}) => {
+  const internet = await fakeInternet({ release: { manifest: { permissions: requested } }, ...options });
+  internet.cloudflare.addWorker(SERVICE, "0.1.0", [
+    { type: "kv_namespace", name: "KV", namespace_id: "existing" },
+    { type: "plain_text", name: "HIYOCORD_SOURCE", text: JSON.stringify(env.SOURCE) },
+    { type: "plain_text", name: "HIYOCORD_PUBLIC_KEY", text: "key" },
+  ]).tags = ["hiyocord-service:nexus"];
+  await env.KV.put(`manifest:${SERVICE}`, JSON.stringify({ permissions: granted }));
+  return internet;
+};
+const updateService = async () => {
+  await runUpdater({ type: "service", name: SERVICE });
+  return readResult(`status:${SERVICE}`);
+};
+/** nexusの画面から更新する */
+const requestUpdate = async (permissions: Permission[] = []) => {
+  await runWorkflow(env.UPDATE as Workflow, async () => await updater.update(SERVICE, permissions));
+  return readResult(`status:${SERVICE}`);
+};
+
+const scope = (scopes: Record<string, string[]>): Permission => ({ type: "DISCORD_API_SCOPE", scopes });
+const BOT: Permission = { type: "DISCORD_BOT" };
+const BAN = scope({ "/guilds/:guild_id/bans/:user_id": ["PUT"] });
+
+describe("nexusの画面からの更新", () => {
+  test.each([{ paused: true }, { delay_hours: 20 }])("自動更新の設定が%oでも更新する", async (settings) => {
+    await prepare();
+    await env.KV.put("updater:settings", JSON.stringify(settings));
+    expect(await requestUpdate()).toMatchObject({ ok: true, updated: true, version: "0.2.0" });
+  });
+
+  test("権限が増えるなら、更新せずに同意を待つ", async () => {
+    const { cloudflare } = await prepare([], [BAN]);
+    expect(await requestUpdate()).toMatchObject({ updated: false, pending: { version: "0.2.0", permissions: [BAN] } });
+    expect(cloudflare.writes).toEqual([]);
+  });
+
+  test("連打しても、1回だけ更新する", async () => {
+    const { cloudflare } = await prepare();
+    await runWorkflow(env.UPDATE as Workflow, async () => {
+      const ids = [
+        await updater.update(SERVICE, []),
+        await updater.update(SERVICE, []),
+        await updater.update(SERVICE, []),
+      ];
+      expect(ids).toEqual([expect.any(String), null, null]);
+    });
+    expect(cloudflare.workers.get(SERVICE)?.versions).toHaveLength(2);
+    expect(await requestUpdate()).toMatchObject({ updated: false, reason: "最新です" });
+  });
+
+  test("更新中に同意したら、その更新が終わってから処理する", async () => {
+    await prepare([], [BAN]);
+    await runWorkflow(env.UPDATE as Workflow, async () => {
+      expect(await updater.update(SERVICE, [])).not.toBeNull();
+      expect(await updater.update(SERVICE, [BAN])).not.toBeNull();
+    });
+    expect(await readResult(`status:${SERVICE}`)).toMatchObject({ updated: true, version: "0.2.0" });
+  });
+});
+
+describe("更新の履歴", () => {
+  const readLogs = async () => {
+    const { keys } = await env.KV.list({ prefix: `updater:log:${SERVICE}:` });
+    expect(keys.every((it) => it.expiration)).toBe(true);
+    return Promise.all(keys.map((it) => env.KV.get(it.name, "json")));
+  };
+
+  test("更新したら、更新前後のバージョンを残す。変更がなければ残さない", async () => {
+    await prepare();
+    await updateService();
+    await updateService();
+    expect(await readLogs()).toEqual([{ at: expect.any(Number), ok: true, from: "0.1.0", to: "0.2.0" }]);
+  });
+
+  test("失敗したら、エラーを残す", async () => {
+    await prepare([], [], { health: () => new Response(null, { status: 503 }) });
+    await updateService();
+    expect(await readLogs()).toEqual([
+      { at: expect.any(Number), ok: false, from: "0.1.0", to: "0.2.0", error: expect.stringContaining("503") },
+    ]);
+  });
+
+  test("同意を待っている間は残さない", async () => {
+    await prepare([], [BAN]);
+    await updateService();
+    expect(await readLogs()).toEqual([]);
+  });
+});
+
 describe("権限が増える更新", () => {
-  const scope = (scopes: Record<string, string[]>): Permission => ({ type: "DISCORD_API_SCOPE", scopes });
-  const BOT: Permission = { type: "DISCORD_BOT" };
-  const BAN = scope({ "/guilds/:guild_id/bans/:user_id": ["PUT"] });
-
-  const prepare = async (granted: Permission[], requested: Permission[]) => {
-    const internet = await fakeInternet({ release: { manifest: { permissions: requested } } });
-    internet.cloudflare.addWorker(SERVICE, "0.1.0", [
-      { type: "kv_namespace", name: "KV", namespace_id: "existing" },
-      { type: "plain_text", name: "HIYOCORD_SOURCE", text: JSON.stringify(env.SOURCE) },
-      { type: "plain_text", name: "HIYOCORD_PUBLIC_KEY", text: "key" },
-    ]).tags = ["hiyocord-service:nexus"];
-    await env.KV.put(`manifest:${SERVICE}`, JSON.stringify({ permissions: granted }));
-    return internet;
-  };
-  const updateService = async () => {
-    await runUpdater({ type: "service", name: SERVICE });
-    return readResult(`status:${SERVICE}`);
-  };
-  const consent = async (permissions: Permission[]) => {
-    await runWorkflow(env.UPDATE as Workflow, async () => await updater.update(SERVICE, permissions));
-    return readResult(`status:${SERVICE}`);
-  };
-
   test.each([
     ["権限が加わる", [], [BAN], [BAN]],
     ["全許可に変わる", [BAN], [BOT], [BOT]],
@@ -303,12 +382,12 @@ describe("権限が増える更新", () => {
   test("同意したら、自動更新を停止中でも更新する", async () => {
     await prepare([], [BAN]);
     await env.KV.put("updater:settings", JSON.stringify({ paused: true }));
-    expect(await consent([BAN])).toMatchObject({ ok: true, updated: true, version: "0.2.0" });
+    expect(await requestUpdate([BAN])).toMatchObject({ ok: true, updated: true, version: "0.2.0" });
   });
 
   test("同意した後にさらに権限が増えていたら、もう一度同意を待つ", async () => {
     const { cloudflare } = await prepare([], [BAN, BOT]);
-    expect(await consent([BAN])).toMatchObject({ updated: false, pending: { permissions: [BOT] } });
+    expect(await requestUpdate([BAN])).toMatchObject({ updated: false, pending: { permissions: [BOT] } });
     expect(cloudflare.writes).toEqual([]);
   });
 });

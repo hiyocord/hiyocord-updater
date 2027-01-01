@@ -16,6 +16,7 @@ import {
 } from "hiyocord-shared/provision";
 import type { Permission, PublicTarget, Release, ServiceTarget, Source, Step, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY } from "hiyocord-shared/update";
+import type { Versions } from "./log.ts";
 import { bindServices, discardManifest, fetchPublicKey, getConfigurableVersion, registerManifest } from "./nexus.ts";
 import { findAdded, readGranted } from "./permissions.ts";
 import { readRequest } from "./requests.ts";
@@ -67,17 +68,18 @@ const register = (env: UpdaterEnv, nexus: PublicTarget, service: ServiceTarget, 
 /**
  * サービスを更新し、新しいバージョンのコマンドや権限をnexusに登録する。
  * 権限が増える場合は、利用者が同意するまで、現在のバージョンのまま更新を保留する
- * @param consented 利用者が追加で同意した権限
+ * @param options.consented 利用者が追加で同意した権限。利用者が更新を指示していない場合は省略する
  */
 export const updateService = (
   env: UpdaterEnv,
   nexus: PublicTarget,
   service: ServiceTarget,
   step: Step,
-  consented?: Permission[],
+  { consented, onStart }: { consented?: Permission[]; onStart: (versions: Versions) => void },
 ) =>
   update(env, service, step, {
     isRequested: consented !== undefined,
+    onStart,
     review: async ({ version, manifest }) => {
       const granted = await step.do("permissions", RETRY, () => readGranted(env, service.name));
       const permissions = findAdded([...granted, ...(consented ?? [])], manifest?.permissions ?? []);
