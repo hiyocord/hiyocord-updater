@@ -15,7 +15,7 @@ test("サービスのWorkerを作成し、nexusに接続する", async () => {
   expect(settings).toMatchObject({
     KV: expect.stringMatching(/^nexus-app-kv-[0-9a-f]{8}$/),
     API_KEY: "user-secret",
-    NEXUS_URL: "https://nexus.example",
+    NEXUS_URL: "https://nexus.someone.workers.dev",
     NEXUS_PUBLIC_KEY: "nexus-key",
   });
   expect(settings.HIYOCORD_PUBLIC_KEY).not.toBe("fake");
@@ -105,10 +105,13 @@ test("ロックを取得したインスタンスが異常終了しても、次�
   const { fetch } = await fakeInternet();
   const lock = env.LOCK.getByName("nexus");
   let isStuck = false;
-  fetch.mockImplementation(async () => {
-    isStuck = true;
-    await scheduler.wait(60_000);
-    return new Response();
+  const respond = fetch.getMockImplementation();
+  fetch.mockImplementation(async (input, init) => {
+    if (String(input).includes("github.com")) {
+      isStuck = true;
+      await scheduler.wait(60_000);
+    }
+    return respond?.(input, init) ?? new Response();
   });
   const stuck = await env.UPDATE.create({ params: { type: "nexus" } });
   await vi.waitFor(() => expect(isStuck).toBe(true));

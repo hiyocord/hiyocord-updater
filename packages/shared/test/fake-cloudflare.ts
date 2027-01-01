@@ -35,6 +35,8 @@ export class FakeCloudflare {
   readonly queues = new Map<string, any[]>();
   /** IDごとの、実行したSQL */
   readonly databases = new Map<string, string[]>();
+  /** 独自ドメインと、割り当てたWorker */
+  readonly domains = new Map<string, string>();
   /** Workerごとの定期実行 */
   readonly schedules = new Map<string, unknown>();
   readonly assets: { type: string; text: string }[] = [];
@@ -129,6 +131,8 @@ export class FakeCloudflare {
         return this.uploadAssets(body);
       case "workers/workers":
         return this.handleWorker(method, rest, body);
+      case "workers/domains":
+        return Array.from(this.domains, ([hostname, service]) => ({ hostname, service }));
       case "workers/scripts":
         return this.handleScript(method, rest, body);
       default:

@@ -4,7 +4,7 @@ import { messageOf } from "hiyocord-shared/cloudflare";
 import type { PublicTarget, UpdateParams, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY, recorded, stepErrorOf } from "hiyocord-shared/update";
 import { lockNexus } from "./lock.ts";
-import { bindServices, findServices } from "./nexus.ts";
+import { bindServices, findServices, resolveNexus } from "./nexus.ts";
 import { findRequests, type InstallRequestKey, parseKey } from "./requests.ts";
 import { installService, readService, updateService } from "./services.ts";
 import { update } from "./update.ts";
@@ -27,8 +27,13 @@ export class Requests extends WorkerEntrypoint<UpdaterEnv> {
 export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams> {
   /** 無料プランの外部通信の上限はインスタンスごとに適用されるため、Workerごとにインスタンスを分ける */
   override async run({ payload, instanceId }: WorkflowEvent<UpdateParams>, step: WorkflowStep) {
-    const nexus: PublicTarget = JSON.parse(this.env.NEXUS);
-    switch (payload?.type) {
+    const configured: PublicTarget = JSON.parse(this.env.NEXUS);
+    if (!payload?.type) {
+      return this.startAll(configured, step);
+    }
+    // 取得できない場合も、設定されたURLで動作することがある
+    const nexus = await step.do("nexus", RETRY, () => resolveNexus(this.env, configured)).catch(() => configured);
+    switch (payload.type) {
       case "nexus":
         return recorded(this.env, step, nexus.name, "status", () => this.updateNexus(nexus, instanceId, step));
       case "service":
@@ -37,8 +42,6 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
         return recorded(this.env, step, payload.name, "install", () =>
           this.install(nexus, payload.key, instanceId, step),
         );
-      default:
-        return this.startAll(nexus, step);
     }
   }
 
