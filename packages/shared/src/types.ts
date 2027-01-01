@@ -162,6 +162,8 @@ export interface InstallRequest {
   values?: Record<string, string>;
   /** サービスに割り当てる独自ドメイン */
   domain?: string;
+  /** nexusが画面に表示し、利用者が同意したバージョン。導入時はこれを固定して使う。省略時は最新 */
+  version?: string;
 }
 
 /** WorkflowStepのうち、使用するメソッド */

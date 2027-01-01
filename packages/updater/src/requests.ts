@@ -35,11 +35,22 @@ export async function readRequest(env: UpdaterEnv, key: string) {
   if (!request) {
     throw new Error("依頼が見つかりません");
   }
-  const { source, values = {}, domain } = request;
+  const { source, values = {}, domain, version } = request;
   if (domain !== undefined && !isHostname(domain)) {
     throw new NonRetryableError("独自ドメインが正しくありません");
   }
-  return { source: parseSource(source), values, domain };
+  return { source: parseSource(source), values, domain, version: parseRequestedVersion(version) };
+}
+
+/** nexusが固定したバージョン。省略時は最新を使う */
+function parseRequestedVersion(version: unknown): string | undefined {
+  if (version === undefined) {
+    return undefined;
+  }
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
+    throw new NonRetryableError("バージョンが正しくありません");
+  }
+  return version;
 }
 
 function parseSource({ id = "", repository = "" }: Partial<Source> = {}): Source {

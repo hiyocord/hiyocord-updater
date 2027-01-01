@@ -34,6 +34,7 @@ export async function createFakeGitHub({ id, repository }: Source, { bundle, rel
   const installed = { ...json, version: "0.1.0", inputs: [] };
   const files: Record<string, BodyInit> = {
     [`/${repository}/releases/download/${id}@0.1.0/release.json`]: JSON.stringify(installed),
+    [`/${repository}/releases/download/${id}@0.1.0/bundle.tar.gz`]: content,
     [`/${repository}.git/git-upload-pack`]: `${tags.join("")}0000`,
     [`${download}/release.json`]: JSON.stringify(json),
     [`${download}/bundle.tar.gz`]: content,
