@@ -123,7 +123,7 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
 export default { fetch: () => new Response(null, { status: 404 }) };
 
 /** 新しい版を0%で配置し、動作を確認できてから100%に切り替える */
-export async function update(env: UpdaterEnv, target: PublicTarget, step: Step): Promise<UpdateResult> {
+async function update(env: UpdaterEnv, target: PublicTarget, step: Step): Promise<UpdateResult> {
   const found = await step.do("check", RETRY, () => findUpdate(env, target));
   if (found.skipped !== undefined) return { updated: false, version: found.installed, reason: found.skipped };
   const { release, current } = found;

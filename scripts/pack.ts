@@ -10,7 +10,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { UPDATER_RELEASE } from "../install/releases.ts";
+import releases from "../releases.json" with { type: "json" };
 
 const [outDir] = process.argv.slice(2);
 if (!outDir) throw new Error("Usage: pack.ts <outDir>");
@@ -29,7 +29,7 @@ try {
   const bundle = gzipSync(tar, { level: 9 });
   const release = {
     schema_version: 1,
-    id: UPDATER_RELEASE.id,
+    id: releases.updater.id,
     version,
     commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     worker: {

@@ -9,17 +9,17 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "typecheck": "tsc",
-    "test": "node --import ./test/cloudflare-modules.ts --test \"test/*.test.ts\"",
-    "build": "node scripts/build.ts",
-    "pack": "npm run build && node scripts/pack.ts release",
-    "smoke": "node scripts/smoke.ts release"
+    "build": "esbuild src/updater.ts src/loader.ts --outdir=dist --bundle --format=esm --target=es2024 --charset=utf8 --external:cloudflare:* --external:node:*",
+    "typecheck": "npm run build && tsc",
+    "test": "npm run build && vitest run",
+    "pack": "npm run build && node scripts/pack.ts release"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261229.1",
     "@types/node": "^24.19.5",
     "esbuild": "^0.28.1",
     "typescript": "^5.9.3",
-    "wrangler": "^4.125.0"
+    "vitest": "^5.1.2"
   }
 }

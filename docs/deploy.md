@@ -38,7 +38,7 @@ npx wrangler login
 }
 ```
 
-- `TARGETS` の取得元と公開鍵は、[releases.ts](../install/releases.ts)の `NEXUS_RELEASE` にあります。
+- `TARGETS` の取得元と公開鍵は、[releases.json](../releases.json)の `nexus` にあります。
 - `SELF` は `name` と同じ値にします。
 - 変数とbindingは、すべて設定します。足りないと、updater loaderがupdaterを入れ替えられません。
 
@@ -63,7 +63,7 @@ npx wrangler workflows instances describe hiyocord-updater latest --config updat
 ## 3. updater loaderを配置する
 updaterを自分で更新する場合は、不要です。
 
-`loader.json` を作ります。取得元と公開鍵は、[releases.ts](../install/releases.ts)の `UPDATER_RELEASE` にあります。**updaterの配布はまだ始まっていないので、公開鍵が書かれるまでこの手順は使えません。**
+`loader.json` を作ります。取得元と公開鍵は、[releases.json](../releases.json)の `updater` にあります。**updaterの配布はまだ始まっていないので、公開鍵が書かれるまでこの手順は使えません。**
 
 ```json
 {

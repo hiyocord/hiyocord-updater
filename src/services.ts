@@ -6,13 +6,12 @@ import type { Deployments, InstallRequest, PublicTarget, Release, ServiceTarget,
 
 const REQUEST_PREFIX = "updater:request:";
 /** サービスの取得元と公開鍵。KVではなく、Worker自身の設定に残す */
-export const SOURCE_BINDING = "HIYOCORD_SOURCE";
+const SOURCE_BINDING = "HIYOCORD_SOURCE";
 const PUBLIC_KEY_BINDING = "HIYOCORD_PUBLIC_KEY";
 // KVへの書き込みが、別の場所から見えるようになるまで待つ
 // nexusの更新中は、終わるのを待つ
 const BIND_RETRY: WorkflowStepConfig = { retries: { limit: 10, delay: "15 seconds", backoff: "constant" }, timeout: "2 minutes" };
 const READ_REQUEST: WorkflowStepConfig = { retries: { limit: 15, delay: "5 seconds", backoff: "constant" }, timeout: "1 minute" };
-const TAG = "hiyocord";
 const serviceTag = (nexus: PublicTarget) => `hiyocord-service:${nexus.name}`;
 const workers = (env: UpdaterEnv) => `/accounts/${env.ACCOUNT_ID}/workers/workers`;
 
@@ -153,7 +152,7 @@ export async function installService(
     }
     const { id: workerId, url } = (worker = await step.do("create", RETRY, async () => {
       const { id, subdomain } = await api<Worker>(env, "POST", workers(env), {
-        name, tags: [TAG, serviceTag(nexus)], subdomain: { enabled: true, previews_enabled: false },
+        name, tags: [serviceTag(nexus)], subdomain: { enabled: true, previews_enabled: false },
       });
       return { id, url: subdomain.url };
     }));

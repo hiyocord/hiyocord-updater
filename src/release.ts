@@ -39,7 +39,7 @@ export async function findActive(env: BaseEnv, name: string) {
 }
 
 /** 古い版に戻されないように、大きい版だけを受け入れる */
-export function reasonToSkip(installed: string, next: string) {
+function reasonToSkip(installed: string, next: string) {
   const parse = (version: string) => {
     const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
     if (!parts) throw new NonRetryableError(`バージョンを読み取れません: ${version}`);
@@ -118,7 +118,7 @@ async function get(url: string) {
 }
 
 /** scripts/packが作るustar形式だけを読む */
-export function readTar(tar: Uint8Array<ArrayBuffer>) {
+function readTar(tar: Uint8Array<ArrayBuffer>) {
   const text = (offset: number, length: number) => new TextDecoder().decode(tar.subarray(offset, offset + length)).replace(/\0.*$/s, "");
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
   for (let offset = 0; offset + 512 <= tar.length && tar[offset] !== 0; ) {

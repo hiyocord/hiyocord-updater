@@ -7,7 +7,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { UPDATER_RELEASE } from "../install/releases.ts";
+import releases from "../releases.json" with { type: "json" };
 
 const [dir] = process.argv.slice(2);
 const key = process.env.RELEASE_SIGNING_KEY;
@@ -19,9 +19,9 @@ if (privateKey.asymmetricKeyType !== "ed25519") throw new Error("RELEASE_SIGNING
 const publicKey = createPublicKey(privateKey);
 
 const spki = publicKey.export({ format: "der", type: "spki" }).toString("base64");
-if (UPDATER_RELEASE.publicKey !== spki) {
+if (releases.updater.publicKey !== spki) {
   // updater loaderは配置したときの公開鍵で確かめるので、違っていると誰にも届かない
-  throw new Error(`install/releases.tsのUPDATER_RELEASE.publicKeyを、署名鍵に合わせてください: ${spki}`);
+  throw new Error(`releases.jsonのupdater.publicKeyを、署名鍵に合わせてください: ${spki}`);
 }
 
 const payload = readFileSync(join(dir, "release.json"));
