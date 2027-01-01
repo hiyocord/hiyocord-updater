@@ -3,7 +3,7 @@ import type { WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { api, getActiveVersion, messageOf, scriptPath } from "./cloudflare.ts";
 import { compareVersions, downloadFiles, downloadRelease, parseVersion } from "./github.ts";
-import type { Account, LoaderEnv, Release, Step, Target, UpdaterEnv } from "./types.ts";
+import type { Account, LoaderEnv, Release, ResourceBinding, Step, Target, UpdaterEnv } from "./types.ts";
 
 type Env = UpdaterEnv | LoaderEnv;
 
@@ -11,6 +11,9 @@ export const RETRY: WorkflowStepConfig = {
   retries: { limit: 2, delay: "5 seconds", backoff: "constant" },
   timeout: "2 minutes",
 };
+
+/** リソースを作成しなくても使えるbinding */
+export const BUILTIN_BINDINGS = new Set(["version_metadata", "ai", "browser", "images"]);
 
 const HOUR = 60 * 60 * 1000;
 
@@ -71,10 +74,16 @@ async function readSettings(env: Env) {
 
 /**
  * 新しいバージョンをアップロードする。デプロイはしない
- * @param assetsToken アップロード済みの静的ファイルを使うためのトークン
+ * @param options.assetsToken アップロード済みの静的ファイルを使うためのトークン
+ * @param options.created 新しく作成したリソース
  * @returns バージョンのID
  */
-export async function uploadVersion(account: Account, target: Target, release: Release, assetsToken?: string) {
+export async function uploadVersion(
+  account: Account,
+  target: Target,
+  release: Release,
+  { assetsToken, created = [] }: { assetsToken?: string; created?: ResourceBinding[] } = {},
+) {
   const { worker } = release;
   const files = await downloadFiles(target, release);
   const form = new FormData();
@@ -94,7 +103,10 @@ export async function uploadVersion(account: Account, target: Target, release: R
     compatibility_flags: worker.compatibility_flags,
     // KVのIDなど、利用者ごとに違う値は現在のバージョンから引き継ぐ
     bindings: [
-      ...worker.bindings.map(({ type, name }) => ({ type: type === "version_metadata" ? type : "inherit", name })),
+      ...worker.bindings.map(
+        ({ type, name }) =>
+          created.find((it) => it.name === name) ?? { type: BUILTIN_BINDINGS.has(type) ? type : "inherit", name },
+      ),
       ...(target.inherit ?? []).map((name) => ({ type: "inherit", name })),
     ],
     keep_bindings: ["secret_text", "secret_key", "service"],

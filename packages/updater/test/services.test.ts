@@ -1,23 +1,8 @@
-import { exports } from "cloudflare:workers";
 import { beforeEach, expect, test, vi } from "vitest";
 import { createFakeGitHub } from "../../shared/test/fake-github.ts";
-import type { Requests } from "../src/index.ts";
-import { clearKv, env, fakeInternet, readResult, runUpdater, runWorkflow } from "./fake.ts";
+import { clearKv, env, fakeInternet, installService, readResult, runUpdater, runWorkflow, updater } from "./fake.ts";
 
 const SERVICE = "nexus-app";
-const updater = (exports as unknown as { Requests: Service<Requests> }).Requests;
-
-const runNotify = (key?: string) => runWorkflow(env.UPDATE as Workflow, async () => await updater.notify(key));
-
-/** nexusと同じ手順で、依頼を書き込んで通知する */
-async function installService(request: object = {}) {
-  const key = `updater:request:svc:${crypto.randomUUID()}`;
-  await env.KV.put(key, JSON.stringify({ source: env.SOURCE, values: { API_KEY: "user-secret" }, ...request }));
-  await runNotify(key);
-  expect(await env.KV.get(key)).toBeNull();
-  return readResult("install:svc");
-}
-
 beforeEach(clearKv);
 
 test("サービスのWorkerを作成し、nexusに接続する", async () => {
@@ -28,7 +13,7 @@ test("サービスのWorkerを作成し、nexusに接続する", async () => {
 
   const settings = cloudflare.settings(SERVICE);
   expect(settings).toMatchObject({
-    KV: `${SERVICE}-KV`,
+    KV: expect.stringMatching(/^nexus-app-kv-[0-9a-f]{8}$/),
     API_KEY: "user-secret",
     NEXUS_URL: "https://nexus.example",
     NEXUS_PUBLIC_KEY: "nexus-key",

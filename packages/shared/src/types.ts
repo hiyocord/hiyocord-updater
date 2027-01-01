@@ -24,6 +24,26 @@ export interface ServiceTarget extends PublicTarget {
   publicKey: string;
 }
 
+export interface ReleaseBinding {
+  type: string;
+  name: string;
+  /** WorkflowかDurable Objectのクラス */
+  class_name?: string;
+  /** Workflowの定期実行 */
+  schedules?: string[];
+}
+
+/** bindingの名前と、作成したリソースを指定する値 */
+export type ResourceBinding = { type: string; name: string } & Record<string, string>;
+
+export interface QueueConsumer {
+  /** Queueのbindingの名前 */
+  binding: string;
+  /** 受信に失敗したメッセージを送るQueueの、bindingの名前 */
+  dead_letter_queue?: string;
+  settings?: Record<string, unknown>;
+}
+
 /** 成果物に付けるrelease.json */
 export interface Release {
   schema_version: 1;
@@ -35,7 +55,11 @@ export interface Release {
     main_module: string;
     compatibility_date: string;
     compatibility_flags?: string[];
-    bindings: { type: string; name: string }[];
+    bindings: ReleaseBinding[];
+    /** このWorkerが受信するQueue */
+    queue_consumers?: QueueConsumer[];
+    /** 定期実行。省略すると変更しない */
+    crons?: string[];
     assets?: Record<string, unknown>;
     /** Durable Objectのクラス */
     exports?: Record<string, unknown>;

@@ -1,9 +1,10 @@
 import { introspectWorkflow } from "cloudflare:test";
-import { env as workerEnv } from "cloudflare:workers";
+import { exports, env as workerEnv } from "cloudflare:workers";
 import type { LoaderEnv, Release, Source, UpdateParams, UpdaterEnv } from "hiyocord-shared/types";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { FakeCloudflare } from "../../shared/test/fake-cloudflare.ts";
 import { createFakeGitHub } from "../../shared/test/fake-github.ts";
+import type { Requests } from "../src/index.ts";
 
 interface TestEnv extends UpdaterEnv, LoaderEnv {
   LOAD: Workflow;
@@ -33,7 +34,7 @@ export async function fakeInternet(options: Options = {}) {
     health = (version) => Response.json({ version_id: version }),
   } = options;
   const cloudflare = new FakeCloudflare();
-  cloudflare.addWorker("nexus", installed);
+  cloudflare.addWorker("nexus", installed, [{ type: "kv_namespace", name: "KV", namespace_id: "nexus-kv" }]);
   cloudflare.addWorker("nexus-updater", installed);
   const github = await createFakeGitHub(env.SOURCE, { bundle, release });
   const manifests: any[] = [];
@@ -131,3 +132,42 @@ export async function clearKv() {
     await env.KV.delete(name);
   }
 }
+
+export const updater = (exports as unknown as { Requests: Service<Requests> }).Requests;
+
+const runNotify = (key?: string) => runWorkflow(env.UPDATE as Workflow, async () => await updater.notify(key));
+
+/** nexusと同じ手順で、依頼を書き込んで通知する */
+export async function installService(request: object = {}) {
+  const key = `updater:request:svc:${crypto.randomUUID()}`;
+  await env.KV.put(key, JSON.stringify({ source: env.SOURCE, values: { API_KEY: "user-secret" }, ...request }));
+  await runNotify(key);
+  expect(await env.KV.get(key)).toBeNull();
+  return readResult("install:svc");
+}
+
+interface TarEntry {
+  name: string;
+  content: string;
+  /** ヘッダーに書く大きさ */
+  size?: number;
+}
+
+/** ustar形式の成果物を作る */
+export async function packTar(entries: TarEntry[]) {
+  const encoder = new TextEncoder();
+  const blocks = entries.flatMap(({ name, content, size }) => {
+    const header = new Uint8Array(512);
+    const body = new Uint8Array(Math.ceil(content.length / 512) * 512);
+    header.set(encoder.encode(name));
+    header.set(encoder.encode((size ?? content.length).toString(8).padStart(11, "0")), 124);
+    header.set(encoder.encode("0"), 156);
+    body.set(encoder.encode(content));
+    return [header, body];
+  });
+  const gzip = new Blob(blocks).stream().pipeThrough(new CompressionStream("gzip"));
+  return Buffer.from(await new Response(gzip).arrayBuffer()).toString("base64");
+}
+
+export const packFiles = (files: Record<string, string>) =>
+  packTar(Object.entries(files).map(([name, content]) => ({ name, content })));

@@ -43,7 +43,12 @@ const WORKFLOW_INTERVAL_MS = 30_000;
 const TOKENS_PER_PAGE = 50;
 
 /** トークンに必要な権限。名前はCloudflareが変えることがあるので、それぞれ候補を順に探す */
-const UPDATER_PERMISSIONS = [["Workers Admin", "Workers Scripts Write"], ["Workers KV Storage Write"]];
+const UPDATER_PERMISSIONS = [
+  ["Workers Admin", "Workers Scripts Write"],
+  ["Workers KV Storage Write"],
+  ["D1 Write"],
+  ["Workers R2 Storage Write"],
+];
 const LOADER_PERMISSIONS = [["Individual Workers Editor"]];
 
 export interface SetupOptions {

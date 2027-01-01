@@ -1,9 +1,17 @@
 /** 新しいバージョンの動作を確認してから切り替える */
 import { NonRetryableError } from "cloudflare:workflows";
-import { api, getActiveVersion, messageOf, scriptPath } from "hiyocord-shared/cloudflare";
-import { downloadFiles, sha256 } from "hiyocord-shared/github";
-import type { PublicTarget, Release, Step, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
+import {
+  api,
+  getActiveVersion,
+  getVersion,
+  messageOf,
+  scriptPath,
+  type WorkerVersion,
+} from "hiyocord-shared/cloudflare";
+import { downloadFiles, listMigrations, sha256 } from "hiyocord-shared/github";
+import type { PublicTarget, Release, ResourceBinding, Step, UpdateResult, UpdaterEnv } from "hiyocord-shared/types";
 import { deploy, type Found, findUpdate, RETRY, uploadVersion } from "hiyocord-shared/update";
+import { createResources, deleteResources, migrate, registerTriggers } from "./resources.ts";
 
 const MAX_HEALTH_CHECKS = 5;
 
@@ -60,18 +68,52 @@ export async function update(
   if (release.worker.assets) {
     assets = await step.do("assets", RETRY, () => uploadAssets(env, target, release));
   }
-  const version = await step.do("code", RETRY, () => uploadVersion(env, target, release, assets?.token));
+  const { bindings } = await step.do("current", RETRY, () => getVersion(env, target.name, current));
+  const created: ResourceBinding[] = [];
   try {
+    await createResources(env, target.name, release, bindings, step, (it) => created.push(it));
+    const version = await step.do("code", RETRY, () =>
+      uploadVersion(env, target, release, { assetsToken: assets?.token, created }),
+    );
+    await migrateDatabases(env, target, release, [...bindings, ...created], step);
     // 0%でデプロイすると、利用者には前のバージョンが応答したまま、新しいバージョンだけを指定して呼び出せる
     await step.do("stage", RETRY, () => deploy(env, target, { [current]: 100, [version]: 0 }));
     await waitUntilHealthy(step, { url: target.url, name: target.name, path: release.health_path, version, assets });
     await step.do("promote", RETRY, () => deploy(env, target, { [version]: 100 }));
+    await step.do("triggers", RETRY, async () =>
+      registerTriggers(env, target.name, release, [...bindings, ...created]),
+    );
     await afterPromote?.(release);
   } catch (e) {
     await step.do("restore", RETRY, () => deploy(env, target, { [current]: 100 }));
-    throw new NonRetryableError(`${messageOf(e)}(前のバージョンに戻しました)`);
+    const notes = ["前のバージョンに戻しました"];
+    try {
+      await step.do("delete-resources", RETRY, () => deleteResources(env, created));
+    } catch {
+      notes.push(`作成途中のリソースを削除できませんでした: ${created.map((it) => it.name).join("、")}`);
+    }
+    throw new NonRetryableError(`${messageOf(e)}(${notes.join("。")})`);
   }
   return { updated: true, version: release.version };
+}
+
+/** 切り替える前に行うので、前のバージョンも動き続けるSQLに限る。失敗しても元に戻せない */
+async function migrateDatabases(
+  env: UpdaterEnv,
+  target: PublicTarget,
+  release: Release,
+  bindings: WorkerVersion["bindings"],
+  step: Step,
+) {
+  for (const { name } of release.worker.bindings.filter((it) => it.type === "d1")) {
+    await step.do(`migrate-${name}`, RETRY, async () => {
+      const id = bindings.find((it) => it.name === name)?.database_id;
+      const migrations = listMigrations(await downloadFiles(target, release), name);
+      if (id && migrations.length > 0) {
+        await migrate(env, id, migrations);
+      }
+    });
+  }
 }
 
 interface HealthCheck {

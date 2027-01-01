@@ -30,6 +30,13 @@ export class FakeCloudflare {
   readonly workers = new Map<string, FakeWorker>();
   readonly namespaces = new Set<string>();
   readonly workflows = new Map<string, any>();
+  readonly buckets = new Set<string>();
+  /** 名前ごとの、受信するWorkerの設定 */
+  readonly queues = new Map<string, any[]>();
+  /** IDごとの、実行したSQL */
+  readonly databases = new Map<string, string[]>();
+  /** Workerごとの定期実行 */
+  readonly schedules = new Map<string, unknown>();
   readonly assets: { type: string; text: string }[] = [];
   tokens: Token[] = [];
   /** リソースを変更する呼び出し */
@@ -78,7 +85,7 @@ export class FakeCloudflare {
   settings(name: string): Record<string, any> {
     const { bindings } = this.latestVersion(name);
     return Object.fromEntries(
-      bindings.map((it) => [it.name, it.text ?? it.namespace_id ?? it.service ?? it.class_name]),
+      bindings.map((it) => [it.name, it.text ?? it.namespace_id ?? it.service ?? it.workflow_name ?? it.class_name]),
     );
   }
 
@@ -114,6 +121,10 @@ export class FakeCloudflare {
     switch (`${area}/${kind}`) {
       case "storage/kv":
         return this.handleKv(method, rest[1], body);
+      case "r2/buckets":
+        return method === "POST" ? this.buckets.add(body.name) && {} : this.buckets.delete(rest[0] ?? "") && {};
+      case "d1/database":
+        return this.handleD1(method, rest, body);
       case "workers/assets":
         return this.uploadAssets(body);
       case "workers/workers":
@@ -121,8 +132,45 @@ export class FakeCloudflare {
       case "workers/scripts":
         return this.handleScript(method, rest, body);
       default:
+        if (area === "queues") {
+          return this.handleQueue(method, kind, rest, body);
+        }
         return area === "tokens" ? this.handleToken(method, kind, body) : this.handleWorkflow(method, kind, rest, body);
     }
+  }
+
+  private handleD1(method: string, [id, action]: string[], body: any) {
+    if (!id) {
+      this.databases.set(`id-of-${body.name}`, []);
+      return { uuid: `id-of-${body.name}` };
+    }
+    if (!action) {
+      return method === "DELETE" && this.databases.delete(id);
+    }
+    const queries = this.databases.get(id);
+    const applied = queries?.flatMap((sql) => /VALUES \('(.+)'\)/.exec(sql)?.[1] ?? []) ?? [];
+    queries?.push(body.sql);
+    return [{ results: [] }, { results: applied.map((name) => ({ name })) }];
+  }
+
+  private handleQueue(method: string, id: string, [, consumerId]: string[], body: any) {
+    if (!id) {
+      if (method === "POST") {
+        this.queues.set(body.queue_name, []);
+      }
+      return [...this.queues.keys()].map((name) => ({ queue_id: `id-of-${name}`, queue_name: name }));
+    }
+    const name = id.replace("id-of-", "");
+    const consumers = this.queues.get(name) ?? [];
+    if (method === "POST") {
+      consumers.push({ consumer_id: `${consumers.length + 1}`, ...body });
+    } else if (method === "PUT") {
+      const index = consumers.findIndex((it) => it.consumer_id === consumerId);
+      consumers[index] = { consumer_id: consumerId, ...body };
+    } else if (method === "DELETE") {
+      return consumerId ? consumers.pop() : this.queues.delete(name);
+    }
+    return consumers;
   }
 
   private handleKv(method: string, id: string | undefined, body: any) {
@@ -180,8 +228,17 @@ export class FakeCloudflare {
     }
     if (action === "versions") {
       const metadata = JSON.parse(await (body.get("metadata") as File).text());
-      const bindings = worker.versions.at(-1)?.bindings ?? [];
+      const current = worker.versions.at(-1)?.bindings ?? [];
+      const uploaded = metadata.bindings.flatMap((it: Binding) =>
+        it.type === "inherit" ? current.filter(({ name }) => name === it.name) : [it],
+      );
+      const kept = current.filter(({ type }) => metadata.keep_bindings.includes(type));
+      const bindings = [...uploaded, ...kept];
       return { id: this.addVersion(worker, { tag: metadata.annotations["workers/tag"], bindings, upload: metadata }) };
+    }
+    if (action === "schedules") {
+      this.schedules.set(name, body);
+      return {};
     }
     if (method === "POST") {
       worker.deployments.unshift(body.versions);
@@ -191,7 +248,13 @@ export class FakeCloudflare {
 
   private handleToken(method: string, id: string, body: any) {
     if (id === "permission_groups") {
-      const names = ["Workers Admin", "Workers KV Storage Write", "Individual Workers Editor"];
+      const names = [
+        "Workers Admin",
+        "Workers KV Storage Write",
+        "D1 Write",
+        "Workers R2 Storage Write",
+        "Individual Workers Editor",
+      ];
       return names.map((name) => ({ id: name, name }));
     }
     if (method === "GET") {
