@@ -1,5 +1,11 @@
 # hiyocord-updater
 
+## 0.8.3
+
+### Patch Changes
+
+- [#4](https://github.com/hiyocord/hiyocord-updater/pull/4) [`4ba8ea4`](https://github.com/hiyocord/hiyocord-updater/commit/4ba8ea49baac9f50a9a83850150d2c52ba3ffb87) Thanks [@kurages](https://github.com/kurages)! - サービスの追加で、同じ名前のKVが既にある場合に失敗する不具合を修正する
+
 ## 0.8.2
 
 ### Patch Changes
