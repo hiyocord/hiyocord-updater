@@ -1,6 +1,6 @@
 {
   "name": "hiyocord-updater",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "private": true,
   "description": "nexusとサービスを更新し、サービスを追加する",
   "license": "MIT",
