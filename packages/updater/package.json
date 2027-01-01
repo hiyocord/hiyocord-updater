@@ -1,6 +1,6 @@
 {
   "name": "hiyocord-updater",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "private": true,
   "description": "nexusとサービスを更新し、サービスを追加する",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "deploy": "cf deploy"
   },
   "dependencies": {
-    "hiyocord-shared": "0.1.1",
-    "hiyocord-updater-loader": "0.1.1"
+    "hiyocord-shared": "0.1.2",
+    "hiyocord-updater-loader": "0.1.2"
   }
 }

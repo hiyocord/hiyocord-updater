@@ -1,5 +1,11 @@
 # hiyocord-shared
 
+## 0.1.2
+
+### Patch Changes
+
+- [#24](https://github.com/hiyocord/hiyocord-updater/pull/24) [`d6e77c1`](https://github.com/hiyocord/hiyocord-updater/commit/d6e77c171b32046d47b5d4e0846c92132cb511b2) Thanks [@kurages](https://github.com/kurages)! - 静的ファイルに `_headers` か `_redirects` を含む成果物を、デプロイできるようにする
+
 ## 0.1.1
 
 ### Patch Changes
