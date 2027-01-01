@@ -53,7 +53,7 @@ test.each([
   ["取得元の形式が違う", { repository: "https://evil.example/a" }, /取得元/],
   ["取得元が親をたどる", { repository: "someone/.." }, /取得元/],
   ["IDの形式が違う", { id: "Bad/Id" }, /ID/],
-  ["取得元に成果物がない", { id: "other" }, /other.jsonを取得できません/],
+  ["取得元に成果物がない", { repository: "someone/other" }, /取得できません/],
 ])("%s依頼は受け付けない", async (_name, source, message) => {
   const { writes } = await fakeCloudflare();
   expect((await request({ source: { ...env.SOURCE, ...source } }))?.error).toMatch(message);

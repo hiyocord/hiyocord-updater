@@ -12,7 +12,7 @@ updaterを別のWorkerが入れ替えるので、壊れたupdaterを配っても
 updaterのトークンは、アカウント内のすべてのWorkerとKVを操作できます。Workerの作成だけを許す権限がないためです。コードの上では、nexusと、自分が作ったWorker(タグ `hiyocord-service:<nexusの名前>`)だけを変更します。
 
 ## 入れる版
-- 取得元のリポジトリの、Latestの付いたReleaseを使います。
+- 取得元のリポジトリの `<ID>@<版>` というタグから、最も大きい版を選びます。プレリリースは使いません。
 - 今より大きい版だけを入れます。今の版は、Workerの版に付けたタグ(`workers/tag`)で判断します。
 - メジャー更新と、KVなどが増える更新は入れません。
 - 見つけたらすぐに入れます。待ちたい場合は `delay_hours` を設定します。
@@ -22,7 +22,7 @@ updaterのトークンは、アカウント内のすべてのWorkerとKVを操�
 
 | ステップ | 内容 |
 |---|---|
-| `check` | `<ID>.json` を読み、今の版と比べる |
+| `check` | `release.json` を読み、今の版と比べる |
 | `assets` | 管理画面の新しいファイルだけを送る |
 | `code` | Workerのコードを送る。KVなどの設定とSecretは今のものを引き継ぐ |
 | `stage` | 新しい版を**0%で配置**する。利用者には前の版が応答し続ける |
@@ -47,7 +47,7 @@ nexusとupdaterの取得元は、KVではなく配置するときの設定で決
 ## サービスの追加
 nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き、`UPDATER.notify()` を呼びます。知らせが届かなかった依頼は、次の定期実行で始めます。
 
-1. 依頼の形式と、必要な入力(`<ID>.json` の `inputs`)が揃っているかを確かめる
+1. 依頼の形式と、必要な入力(`release.json` の `inputs`)が揃っているかを確かめる
 2. サービス用のKVと、`<nexusの名前>-<サービスのID>` という名前のWorkerを作る。既にあるWorkerは変更しない
 3. nexusと互いを確かめるための鍵(`HIYOCORD_*`)、`HIYOCORD_MANIFEST_ID`、`NEXUS_URL`、`NEXUS_PUBLIC_KEY` を設定する
 4. nexusの更新と同じ手順で本体を取り込み、動作を確かめる。成果物には `health_path` が必要
@@ -62,6 +62,5 @@ updaterは、成果物の署名を確かめません。正しい成果物かど�
 配布する側は、次のようにします。
 
 - リポジトリの[immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)を有効にし、公開したファイルを後から差し替えられないようにする
-- Releaseに、製品ごとの `<ID>.json` と `<ID>.tar.gz` を付け、Latestにする
-- 1つのリポジトリで複数の製品を配る場合は、**毎回、すべての製品を同じReleaseに付ける。** 版は製品ごとに `<ID>.json` に書くので、版を上げていない製品は更新されない
-- 成果物を付けていないReleaseを、Latestにしない
+- `weather@1.2.0` のような `<ID>@<版>` というタグのReleaseを作り、`release.json` と `bundle.tar.gz` を付ける。IDが違えば、1つのリポジトリで複数のサービスを配れる
+- 壊れた版を出したら、直した版を出す。まだ入れていない利用者に届かないようにするには、Releaseとタグを消す

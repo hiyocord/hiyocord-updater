@@ -38,17 +38,22 @@ export async function findActive(env: BaseEnv, name: string) {
   return deployments[0]?.versions.find((it) => it.percentage === 100)?.version_id;
 }
 
+const parse = (version: string) => {
+  const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!parts) throw new NonRetryableError(`バージョンを読み取れません: ${version}`);
+  return [Number(parts[1]), Number(parts[2]), Number(parts[3])] as const;
+};
+
+/** aが小さければ負、大きければ正の数を返す */
+function compare(a: string, b: string) {
+  const [x, y] = [parse(a), parse(b)];
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+}
+
 /** 古い版に戻されないように、大きい版だけを受け入れる */
 function reasonToSkip(installed: string, next: string) {
-  const parse = (version: string) => {
-    const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-    if (!parts) throw new NonRetryableError(`バージョンを読み取れません: ${version}`);
-    return [Number(parts[1]), Number(parts[2]), Number(parts[3])] as const;
-  };
-  const [a, b] = [parse(installed), parse(next)];
-  const diff = b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
-  if (diff <= 0) return "最新です";
-  if (a[0] !== b[0]) return `${next}はメジャー更新なので、自動では入れません`;
+  if (compare(installed, next) >= 0) return "最新です";
+  if (parse(installed)[0] !== parse(next)[0]) return `${next}はメジャー更新なので、自動では入れません`;
 }
 
 /**
@@ -91,26 +96,44 @@ export async function record(env: BaseEnv, target: { name: string }, result: { o
   await env.KV?.put(`updater:${kind}:${target.name}`, JSON.stringify({ at: Date.now(), ...result, error }));
 }
 
-/** リポジトリのLatestのReleaseには、そのリポジトリで配るすべての製品が「<ID>.json」と「<ID>.tar.gz」で入っている */
-const assetPath = ({ id, repository }: Source, extension: string) => `${repository}/releases/latest/download/${id}.${extension}`;
+const assetPath = ({ id, repository }: Source, version: string, file: string) => `${repository}/releases/download/${id}@${version}/${file}`;
 
 /** 配布中の版の情報を返す */
 export async function downloadRelease(source: Source): Promise<Release> {
-  const release: Release = JSON.parse(new TextDecoder().decode(await get(assetPath(source, "json"))));
-  if (release.schema_version !== 1 || release.id !== source.id) throw new NonRetryableError("対象と違う成果物です");
+  const version = await findLatest(source);
+  const release: Release = JSON.parse(new TextDecoder().decode(await get(assetPath(source, version, "release.json"))));
+  if (release.schema_version !== 1 || release.id !== source.id || release.version !== version) throw new NonRetryableError("対象と違う成果物です");
   return release;
 }
 
-/** 調べた版とハッシュが一致する成果物だけを展開する。調べた後に新しい版が出ていたら中断し、次の実行に任せる */
-export async function downloadFiles(source: Source, { bundle: { sha256: expected } }: Release) {
-  const bundle = await get(assetPath(source, "tar.gz"));
+/**
+ * 「<ID>@<版>」というタグから、最も大きい版を選ぶ。プレリリースは使わない。
+ * GitHubのAPIは、IPアドレスごとの回数の制限が厳しく、ほかのWorkerの分も数えられる。Gitのプロトコルで調べる
+ * @see https://git-scm.com/docs/protocol-v2#_ls_refs
+ */
+async function findLatest({ id, repository }: Source) {
+  const line = (text: string) => (text.length + 4).toString(16).padStart(4, "0") + text;
+  const refs = await get(`${repository}.git/git-upload-pack`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-git-upload-pack-request", "Git-Protocol": "version=2" },
+    body: `${line("command=ls-refs\n")}0001${line(`ref-prefix refs/tags/${id}@\n`)}0000`,
+  });
+  const versions = [...new TextDecoder().decode(refs).matchAll(/ refs\/tags\/[^\n@]+@(\d+\.\d+\.\d+)$/gm)].map(([, version]) => version!);
+  const [first, ...rest] = versions;
+  if (!first) throw new NonRetryableError(`${repository}に${id}のReleaseがありません`);
+  return rest.reduce((a, b) => (compare(a, b) < 0 ? b : a), first);
+}
+
+/** 調べた版とハッシュが一致する成果物だけを展開する */
+export async function downloadFiles(source: Source, { version, bundle: { sha256: expected } }: Release) {
+  const bundle = await get(assetPath(source, version, "bundle.tar.gz"));
   if ((await sha256(bundle)) !== expected) throw new NonRetryableError("成果物のハッシュが一致しません");
   const tar = await new Response(new Blob([bundle]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   return readTar(new Uint8Array(tar));
 }
 
-async function get(path: string) {
-  const res = await fetch(`https://github.com/${path}`, { signal: AbortSignal.timeout(30_000) });
+async function get(path: string, init?: RequestInit) {
+  const res = await fetch(`https://github.com/${path}`, { ...init, signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`${path.split("/").at(-1)}を取得できません (${res.status})`);
   return new Uint8Array(await res.arrayBuffer());
 }

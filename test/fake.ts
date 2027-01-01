@@ -24,18 +24,22 @@ interface Worker {
 }
 
 export async function fakeCloudflare({ release = {}, bundle = env.BUNDLE, installed = "0.1.0", health = (version_id) => Response.json({ version_id }) }: Options = {}) {
+  const version = release.version ?? "0.2.0";
   const payload = JSON.stringify({
     schema_version: 1,
     id: "app",
-    version: "0.2.0",
+    version,
     health_path: "/health",
     worker: { main_module: "index.js", compatibility_date: "2026-08-15", bindings: [{ type: "kv_namespace", name: "KV" }], assets: {} },
     bundle: { sha256: Buffer.from(await crypto.subtle.digest("SHA-256", bytes(env.BUNDLE))).toString("hex") },
     ...release,
   });
+  // 途中の版と、対象にしないプレリリースも混ぜる
+  const tags = ["0.0.9", version, "99.0.0-beta.1"].map((it) => `${"0".repeat(40)} refs/tags/app@${it}\n`);
   const files: Record<string, BodyInit> = {
-    "someone/app/releases/latest/download/app.json": payload,
-    "someone/app/releases/latest/download/app.tar.gz": bytes(bundle),
+    "someone/app.git/git-upload-pack": [...tags.map((it) => (it.length + 4).toString(16).padStart(4, "0") + it), "0000"].join(""),
+    [`someone/app/releases/download/app@${version}/release.json`]: payload,
+    [`someone/app/releases/download/app@${version}/bundle.tar.gz`]: bytes(bundle),
   };
 
   const workers = new Map<string, Worker>();
