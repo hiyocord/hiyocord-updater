@@ -6,17 +6,17 @@ import type { Step, UpdaterEnv } from "hiyocord-shared/types";
 const HOLDER = "holder";
 const FINISHED = ["complete", "errored", "terminated"];
 
-// 先に始まった更新や追加が終わるまで、約20分待つ
+// 先行する更新や追加が完了するまで、最大で約20分待つ
 const WAIT: WorkflowStepConfig = {
   retries: { limit: 120, delay: "10 seconds", backoff: "constant" },
   timeout: "1 minute",
 };
 
-/** Workflowの実行が終わると自動で外れるロック。異常終了しても残らない */
+/** Workflowインスタンスが終了すると自動で解放されるロック。異常終了した場合も解放される */
 export class NexusLock extends DurableObject<UpdaterEnv> {
   /**
-   * @param id Workflowの実行のID
-   * @returns ロックを取れたらtrue
+   * @param id WorkflowインスタンスのID
+   * @returns ロックを取得できた場合はtrue
    */
   async acquire(id: string) {
     const { kv } = this.ctx.storage;
@@ -24,7 +24,7 @@ export class NexusLock extends DurableObject<UpdaterEnv> {
     if (holder && holder !== id && (await this.isRunning(holder))) {
       return false;
     }
-    // 状態を調べている間に、ほかの実行が取ったかもしれない
+    // 状態を確認している間に、ほかのインスタンスが取得した可能性がある
     if (kv.get<string>(HOLDER) !== holder) {
       return false;
     }
@@ -38,7 +38,7 @@ export class NexusLock extends DurableObject<UpdaterEnv> {
       const { status } = await instance.status();
       return !FINISHED.includes(status);
     } catch (e) {
-      // 保存期間を過ぎた実行は見つからない
+      // 保存期間を過ぎたインスタンスは取得できない
       if (messageOf(e).includes("not_found")) {
         return false;
       }
@@ -47,10 +47,10 @@ export class NexusLock extends DurableObject<UpdaterEnv> {
   }
 }
 
-/** この実行が終わるまで、ほかの実行にnexusを変更させない */
+/** このインスタンスが終了するまで、ほかのインスタンスによるnexusの変更を防ぐ */
 export const lockNexus = (env: UpdaterEnv, step: Step, id: string) =>
   step.do("lock", WAIT, async () => {
     if (!(await env.LOCK.getByName("nexus").acquire(id))) {
-      throw new Error("ほかの更新かサービスの追加が終わりませんでした");
+      throw new Error("ほかの更新またはサービスの追加が完了しないため、中止しました");
     }
   });

@@ -17,7 +17,7 @@ export function App() {
         <Page path={window.location.pathname} />
       </main>
       <footer className="footer">
-        <a href={SOURCE_URL}>ソースコードと、手動でデプロイする手順</a>
+        <a href={SOURCE_URL}>ソースコードと、手動デプロイの手順</a>
       </footer>
     </>
   );
@@ -37,7 +37,7 @@ function Page({ path }: { path: string }) {
       return (
         <section className="card">
           <h1>ページが見つかりません</h1>
-          <a href="/">最初のページに戻る</a>
+          <a href="/">トップページに戻る</a>
         </section>
       );
   }

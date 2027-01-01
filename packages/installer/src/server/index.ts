@@ -16,7 +16,7 @@ const getOAuthClient = (url: string, env: Env): OAuthClient => ({
   redirectUri: new URL("/callback", url).href,
 });
 
-/** 他のサイトから操作させない */
+/** 他のサイトからのリクエストを拒否する */
 const requireSameOrigin = createMiddleware(async (c, next) => {
   if (c.req.header("Origin") !== new URL(c.req.url).origin) {
     return c.json({ error: "この操作はできません" }, 403);
@@ -27,7 +27,7 @@ const requireSameOrigin = createMiddleware(async (c, next) => {
 const app = new Hono<{ Bindings: Env }>();
 app.use("/api/*", requireSameOrigin);
 
-/** 入力を預かり、ログインする画面のURLを返す */
+/** 入力をCookieに保存し、ログイン画面のURLを返す */
 app.post("/api/login", async (c) => {
   const client = getOAuthClient(c.req.url, c.env);
   if (!client.clientId) {
@@ -53,7 +53,7 @@ app.post("/api/login", async (c) => {
   return c.json({ url: authorizeUrl(client, login.state, login.verifier) });
 });
 
-/** ログインから戻った後、デプロイしながら進み具合を送る */
+/** ログイン後にデプロイを実行し、進捗を送信する */
 app.post("/api/setup", async (c) => {
   const { code, state } = await c.req.json<{ code: string; state: string }>();
   const login = takeLogin(c);
@@ -64,7 +64,7 @@ app.post("/api/setup", async (c) => {
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
   const writer = writable.getWriter();
   const encoder = new TextEncoder();
-  // ブラウザが閉じられると書き込めなくなるが、後片付けは続ける
+  // ブラウザが閉じられると書き込めなくなるが、クリーンアップは続行する
   const send = (event: SetupEvent) => void writer.write(encoder.encode(`${JSON.stringify(event)}\n`)).catch(() => {});
 
   const client = getOAuthClient(c.req.url, c.env);

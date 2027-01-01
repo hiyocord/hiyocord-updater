@@ -1,4 +1,4 @@
-/** 新しいバージョンの動作を確かめてから切り替える */
+/** 新しいバージョンの動作を確認してから切り替える */
 import { NonRetryableError } from "cloudflare:workflows";
 import { api, getActiveVersion, messageOf, scriptPath } from "hiyocord-shared/cloudflare";
 import { downloadFiles, sha256 } from "hiyocord-shared/github";
@@ -34,7 +34,7 @@ interface UpdateOptions {
 }
 
 /**
- * 無料プランのCPU時間の上限はステップごとなので、重い処理を別々のステップに分ける
+ * 無料プランのCPU時間の上限はステップごとに適用されるため、負荷の高い処理を別々のステップに分ける
  */
 export async function update(
   env: UpdaterEnv,
@@ -53,7 +53,7 @@ export async function update(
   }
   const { release, current } = found;
   if (!release.health_path) {
-    throw new NonRetryableError("動作を確かめる方法がない成果物です");
+    throw new NonRetryableError("health_pathがないため、動作を確認できません");
   }
 
   let assets: Assets | undefined;
@@ -69,7 +69,7 @@ export async function update(
     await afterPromote?.(release);
   } catch (e) {
     await step.do("restore", RETRY, () => deploy(env, target, { [current]: 100 }));
-    throw new NonRetryableError(`${messageOf(e)}(前の版に戻しました)`);
+    throw new NonRetryableError(`${messageOf(e)}(前のバージョンに戻しました)`);
   }
   return { updated: true, version: release.version };
 }
@@ -85,14 +85,14 @@ interface HealthCheck {
 async function waitUntilHealthy(step: Step, check: HealthCheck) {
   let problem: string | null = null;
   for (let i = 1; i <= MAX_HEALTH_CHECKS; i++) {
-    // デプロイが行き渡るまでは、前のバージョンが応答することがある
+    // デプロイが反映されるまでは、前のバージョンが応答することがある
     await step.sleep(`health-wait-${i}`, "3 seconds");
     problem = await step.do(`health-${i}`, RETRY, () => findProblem(check).catch(messageOf));
     if (!problem) {
       return;
     }
   }
-  throw new NonRetryableError(`新しい版の動作を確認できません: ${problem}`);
+  throw new NonRetryableError(`新しいバージョンの動作を確認できません: ${problem}`);
 }
 
 async function findProblem({ url, name, path, version, assets }: HealthCheck) {
@@ -107,7 +107,7 @@ async function findProblem({ url, name, path, version, assets }: HealthCheck) {
     const response = await request("/");
     const body = new Uint8Array(await response.arrayBuffer());
     if (response.status !== 200 || (await sha256(body)) !== assets.index) {
-      return `/ が新しい版の画面ではない (${response.status})`;
+      return `/ の内容が新しいバージョンと一致しない (${response.status})`;
     }
   }
 
@@ -117,17 +117,17 @@ async function findProblem({ url, name, path, version, assets }: HealthCheck) {
   }
   const { version_id: responded } = (await response.json()) as { version_id?: string };
   if (responded !== version) {
-    return `${path} に前の版が応答した`;
+    return `${path} に前のバージョンが応答した`;
   }
   return null;
 }
 
-/** 静的ファイルを送る。今のバージョンと同じファイルは、Cloudflareが省いてくれる */
+/** 静的ファイルをアップロードする。変更のないファイルは省略される */
 async function uploadAssets(env: UpdaterEnv, target: PublicTarget, release: Release): Promise<Assets> {
   const files = await downloadFiles(target, release);
   const index = files.get("assets/index.html");
   if (!index) {
-    throw new NonRetryableError("画面のindex.htmlがありません");
+    throw new NonRetryableError("静的ファイルにindex.htmlがありません");
   }
 
   const manifest: Record<string, { hash: string; size: number }> = {};
@@ -159,13 +159,13 @@ async function uploadAssets(env: UpdaterEnv, target: PublicTarget, release: Rele
     for (const hash of hashes) {
       const file = uploads.get(hash);
       if (!file) {
-        throw new NonRetryableError("送っていないファイルを求められました");
+        throw new NonRetryableError("成果物に含まれないファイルを要求されました");
       }
       form.set(hash, file);
     }
     const path = `/accounts/${env.ACCOUNT_ID}/workers/assets/upload?base64=true`;
     const uploaded = await api<{ jwt?: string } | null>(env, "POST", path, form, session.jwt);
-    // 最後のファイルを送ると、デプロイに使うトークンが返る
+    // 最後のファイルをアップロードすると、デプロイに使うトークンが返る
     token = uploaded?.jwt ?? token;
   }
   return { token, index: await sha256(index) };

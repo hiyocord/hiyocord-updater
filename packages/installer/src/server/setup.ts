@@ -1,4 +1,4 @@
-/** 利用者のCloudflareに、nexus、updater、updater loaderをデプロイする */
+/** 利用者のCloudflareアカウントに、nexus、updater、updater loaderをデプロイする */
 import { randomBytes, randomInt } from "node:crypto";
 import {
   api,
@@ -35,7 +35,7 @@ import {
 } from "hiyocord-shared/settings";
 import type { Account, PublicTarget, Target, UpdateParams, UpdateResult } from "hiyocord-shared/types";
 
-// 無料プランの外部通信の上限(1回のリクエストで50回)に、失敗したときの後片付けまで収める
+// 無料プランの外部通信の上限(1回のリクエストで50回)に、失敗時のクリーンアップを含めて収める
 const READY_CHECKS = 4;
 const READY_INTERVAL_MS = 8_000;
 const WORKFLOW_CHECKS = 6;
@@ -73,7 +73,7 @@ interface Token {
   policies?: { permission_groups?: { id: string }[] }[];
 }
 
-/** ログインのときに、利用者が許可したアカウント */
+/** ログイン時に利用者が許可したアカウント */
 export async function findAccountId(token: string) {
   const [account, another] = await api<{ id: string }[]>(
     { ACCOUNT_ID: "", UPDATE_TOKEN: token },
@@ -81,10 +81,10 @@ export async function findAccountId(token: string) {
     "/accounts?per_page=2",
   );
   if (!account) {
-    throw new Error("使えるアカウントがありません");
+    throw new Error("利用できるアカウントがありません");
   }
   if (another) {
-    throw new Error("配置するアカウントを決められません。もう一度ログインし、アカウントを1つだけ選んでください");
+    throw new Error("デプロイ先のアカウントを特定できません。もう一度ログインして、アカウントを1つだけ選んでください");
   }
   return account.id;
 }
@@ -100,11 +100,11 @@ export async function install(options: SetupOptions, secrets: Record<string, str
   const setup = new Setup(options);
   try {
     const nexus = await setup.createNexus(secrets);
-    log("nexusの設定を用意しました");
+    log("nexusの設定を作成しました");
     await setup.deployUpdater(nexus);
     await setup.waitUntilReady(nexus.url);
     const { version, warning } = await setup.updateNexus();
-    log(`nexus ${version} を配置し、動作を確認しました`);
+    log(`nexus ${version} をデプロイし、動作を確認しました`);
     return { nexusUrl: nexus.url, warning };
   } catch (e) {
     await setup.rollback();
@@ -112,14 +112,14 @@ export async function install(options: SetupOptions, secrets: Record<string, str
   }
 }
 
-/** デプロイ済みのnexusに、updaterとupdater loaderをデプロイし直す。失敗しても、もう一度実行すれば直せる */
+/** デプロイ済みのnexusに、updaterとupdater loaderを再デプロイする。失敗した場合は再実行できる */
 export async function repair(options: SetupOptions): Promise<SetupResult> {
   const setup = new Setup(options);
   const nexus = await findNexus(options);
   await setup.deployUpdater(nexus);
   await setup.deleteOldTokens();
   const { version, warning } = await setup.updateNexus();
-  options.log(`updaterが動きました(nexus ${version})`);
+  options.log(`updaterの動作を確認しました(nexus ${version})`);
   return { nexusUrl: nexus.url, warning };
 }
 
@@ -131,15 +131,15 @@ async function findNexus({ account, name }: SetupOptions): Promise<Nexus> {
   if (!worker || !kvId || !hasKey) {
     throw new Error(`「${name}」というnexusが見つかりません`);
   }
-  // 独自ドメインを使うnexusのURLは、今のupdaterの設定にしか残っていない
+  // nexusの独自ドメインは、現在のupdaterの設定からしか取得できない
   const updated = await findOwnTarget<PublicTarget>(account, updaterName(name), "NEXUS", name);
   await findOwnTarget(account, loaderName(name), "UPDATER", name);
   return { name, kvId, url: updated?.url ?? worker.url };
 }
 
 /**
- * デプロイし直すWorkerの、更新する対象の設定を読む。同じ名前の、関係のないWorkerなら失敗する
- * @param setting 更新する対象を書いた設定の名前
+ * 再デプロイするWorkerから、更新対象の設定を読み取る。同名の無関係なWorkerの場合はエラーにする
+ * @param setting 更新対象を保持する設定の名前
  * @returns Workerか設定がなければundefined
  */
 async function findOwnTarget<T extends Target>(account: Account, name: string, setting: string, nexusName: string) {
@@ -147,14 +147,14 @@ async function findOwnTarget<T extends Target>(account: Account, name: string, s
   if (!worker) {
     return undefined;
   }
-  // 前回のデプロイが途中で失敗していると、まだコードがない
+  // 前回のデプロイが途中で失敗していると、コードがアップロードされていない
   const [deployed] = await getDeployedVersions(account, name);
   const version = deployed && (await getVersion(account, name, deployed.version_id));
   const target = readTarget<T>(version, setting);
   const expected = setting === "NEXUS" ? nexusName : updaterName(nexusName);
-  // 手動でデプロイしたWorkerにはタグがないので、設定で見分ける
+  // 手動でデプロイしたWorkerにはタグがないので、設定で判別する
   if (!worker.tags.includes(updaterTag(nexusName)) && target?.name !== expected) {
-    throw new Error(`「${name}」は、hiyocordのものではないWorkerです。名前を変えるか削除してから、やり直してください`);
+    throw new Error(`「${name}」は、hiyocordのWorkerではありません。名前を変更するか削除してから、再実行してください`);
   }
   return target;
 }
@@ -169,10 +169,10 @@ function readTarget<T extends Target>(version: WorkerVersion | undefined, settin
 }
 
 class Setup {
-  /** 作ったもののパス */
+  /** 作成したリソースのパス */
   private readonly created: string[] = [];
   private readonly tokenIds = new Set<string>();
-  /** トークンの名前ごとの、installerが付けることのある権限のID */
+  /** トークン名ごとの、installerが付与し得る権限のID */
   private readonly permissionIds = new Map<string, Set<string>>();
 
   private readonly options: SetupOptions;
@@ -232,7 +232,7 @@ class Setup {
       ],
       exports: release.worker.exports,
     });
-    log(`updater ${release.version} を配置しました`);
+    log(`updater ${release.version} をデプロイしました`);
 
     await this.deployWorkflow({
       name: loaderName(name),
@@ -243,7 +243,7 @@ class Setup {
       resources: { [accountResource]: { [`com.cloudflare.edge.worker.script.${updater.id}`]: "*" } },
       bindings: [...kvBindings({ KV: nexus.kvId }), ...textBindings(loaderSettings(account.ACCOUNT_ID, name))],
     });
-    log("updater loaderを配置しました");
+    log("updater loaderをデプロイしました");
   }
 
   async waitUntilReady(url: string) {
@@ -256,7 +256,7 @@ class Setup {
     throw new Error("nexusのURLが応答しません");
   }
 
-  /** 定期実行を待たずに、updaterにnexusを更新させる */
+  /** 定期実行を待たずに、updaterでnexusを更新する */
   async updateNexus() {
     const workflow = updaterName(this.options.name);
     const params: UpdateParams = { type: "nexus" };
@@ -269,22 +269,22 @@ class Setup {
       );
       if (status === "complete") {
         if (!output.version) {
-          throw new Error(output.updated ? "版が分かりません" : output.reason);
+          throw new Error(output.updated ? "バージョンを取得できません" : output.reason);
         }
         return { version: output.version, warning: output.warning };
       }
       if (status === "errored" || status === "terminated") {
-        // 作った直後のWorkerは、Workflowsから見つからないことがある
+        // 作成直後のWorkerは、Workflowsから見つからないことがある
         if (!/Worker not found/i.test(error?.message ?? "")) {
           throw new Error(error?.message ?? status);
         }
         instance = await this.startWorkflow(workflow, params);
       }
     }
-    throw new Error("nexusの配置が時間内に終わりませんでした");
+    throw new Error("nexusのデプロイがタイムアウトしました");
   }
 
-  /** 名前と権限が、installerの作るものと同じトークンだけを消す */
+  /** 名前と権限がinstallerの発行するものと一致するトークンだけを削除する */
   async deleteOldTokens() {
     const old: string[] = [];
     let hasUnknown = false;
@@ -310,29 +310,29 @@ class Setup {
       await this.call("DELETE", `/tokens/${id}`);
     }
     const { log, name } = this.options;
-    log("古いトークンを無効にしました");
+    log("古いトークンを削除しました");
     if (hasUnknown) {
       log(
-        `名前が「${updaterName(name)}」で始まる、権限の違うトークンは残しました。不要ならCloudflareの画面で消してください`,
+        `名前が「${updaterName(name)}」で始まる、権限の異なるトークンは削除していません。不要な場合はCloudflareの画面で削除してください`,
       );
     }
   }
 
-  /** 作ったものを、新しい順にすべて消す */
+  /** 作成したリソースを、新しい順にすべて削除する */
   async rollback() {
     const { account, log } = this.options;
     let isClean = true;
     for (const path of this.created.reverse()) {
       try {
-        // 中断した後でも実行できるように、callを使わない
+        // 中断後も実行できるように、callを使わない
         await deleteIfExists(account, `/accounts/${account.ACCOUNT_ID}${path}`);
       } catch (e) {
         isClean = false;
-        log(`消せませんでした。Cloudflareの画面で消してください: ${path} (${messageOf(e)})`);
+        log(`削除できませんでした。Cloudflareの画面で削除してください: ${path} (${messageOf(e)})`);
       }
     }
     if (isClean) {
-      log("作成途中のものを削除しました");
+      log("作成したリソースを削除しました");
     }
   }
 
@@ -397,7 +397,7 @@ class Setup {
     return api<T>(account, method, `/accounts/${account.ACCOUNT_ID}${path}`, body);
   }
 
-  /** 画面を閉じた後に使える時間は短いので、中断されたらすぐに待つのをやめる */
+  /** 画面を閉じた後に使える時間は短いため、中断されたらすぐに待機を終了する */
   private async wait(ms: number) {
     const { signal } = this.options;
     signal.throwIfAborted();

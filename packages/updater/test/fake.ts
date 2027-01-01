@@ -16,7 +16,7 @@ export const env = workerEnv as unknown as TestEnv;
 interface Options {
   /** tar.gz形式の成果物(base64) */
   bundle?: string;
-  /** 配布中の成果物で、変えたい項目 */
+  /** 配布中の成果物で、既定値から変更する項目 */
   release?: Partial<Release>;
   /** デプロイ済みのnexusとupdaterのバージョン */
   installed?: string;
@@ -24,7 +24,7 @@ interface Options {
   health?: (version: string) => Response;
 }
 
-/** updaterから外への通信を、すべてモックにつなぐ */
+/** updaterから外部への通信を、すべてモックに置き換える */
 export async function fakeInternet(options: Options = {}) {
   const {
     bundle = env.BUNDLE,
@@ -82,7 +82,7 @@ export async function fakeInternet(options: Options = {}) {
   return { cloudflare, manifests, fetch };
 }
 
-/** Workflowを実行し、そこから始まった実行も含めて、終わるまで待つ。成否はKVの記録で確かめる */
+/** Workflowを実行し、そこから開始されたインスタンスも含めて、終了するまで待つ。成否はKVの記録で確認する */
 export async function runWorkflow<T>(workflow: Workflow, start: () => Promise<T>) {
   await using introspector = await introspectWorkflow(workflow);
   await introspector.modifyAll(async (modifier) => {

@@ -1,4 +1,4 @@
-/** サービスを追加する依頼。nexusが、KVの「updater:request:<名前>:<毎回違う値>」に書く */
+/** サービスを追加する依頼。nexusが、KVの「updater:request:<名前>:<一意な値>」に書く */
 import { NonRetryableError } from "cloudflare:workflows";
 import type { InstallRequest, Source, UpdaterEnv } from "hiyocord-shared/types";
 
@@ -7,7 +7,7 @@ const PREFIX = "updater:request:";
 export interface InstallRequestKey {
   key: string;
   name: string;
-  /** Workflowの実行のID */
+  /** WorkflowインスタンスのID */
   id: string;
 }
 
@@ -24,7 +24,7 @@ export function parseKey(key: string): InstallRequestKey {
   return {
     key,
     name: rest.replace(/:.*$/s, ""),
-    // 実行のIDに使える文字と長さに合わせる
+    // インスタンスIDに使える文字種と長さに合わせる
     id: rest.replace(/[^a-zA-Z0-9-]/g, "_").slice(-100),
   };
 }

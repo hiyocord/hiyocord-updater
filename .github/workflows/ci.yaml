@@ -29,7 +29,7 @@ jobs:
           path: packages/updater/release
           if-no-files-found: error
 
-  # changesetがあれば、バージョンを上げるPRを作る。マージされると、release-updaterが新しいバージョンを配布する
+  # changesetがあれば、バージョンを上げるPRを作成する。マージされると、release-updaterが新しいバージョンを配布する
   version:
     needs: check
     if: github.event_name == 'push'
@@ -50,7 +50,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-  # 配布する権限を依存パッケージのコードに渡さないため、npm ciをしないジョブに分ける
+  # 配布する権限を依存パッケージのコードに渡さないため、npm ciを実行しないジョブに分ける
   release-updater:
     needs: check
     if: github.event_name == 'push'

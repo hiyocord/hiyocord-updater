@@ -17,7 +17,7 @@ if (!outDir) {
 }
 
 const { name, version } = JSON.parse(readFileSync("package.json", "utf8"));
-// デプロイしたときの設定を引き継ぐ。ここに出る設定を増やすと、デプロイ済みの利用者には自動更新が届かなくなる
+// デプロイしたときの設定を引き継ぐ。ここに含まれる設定を増やすと、デプロイ済みの環境では自動更新に失敗する
 const OUTPUT = ".cloudflare/output/v1/workers/default";
 const config: {
   compatibilityDate: string;
@@ -35,7 +35,7 @@ const staging = mkdtempSync(join(tmpdir(), "release-"));
 try {
   cpSync(join(OUTPUT, "bundle"), join(staging, "worker"), { recursive: true });
   cpSync(join("../loader", OUTPUT, "bundle"), join(staging, "loader"), { recursive: true });
-  // 同じ入力から同じファイルができるように、順序と属性を固定する
+  // 同じ入力から常に同じファイルが生成されるように、順序と属性を固定する
   const tar = execFileSync("tar", [
     "--sort=name",
     "--mtime=@0",

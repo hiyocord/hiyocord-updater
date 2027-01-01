@@ -4,7 +4,7 @@ import type { Release, Source } from "../src/types.ts";
 interface Options {
   /** tar.gz形式の成果物(base64) */
   bundle: string;
-  /** 正しい値から変えたい項目 */
+  /** 既定値から変更する項目 */
   release?: Partial<Release>;
 }
 

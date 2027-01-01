@@ -12,12 +12,12 @@ const env = workerEnv as unknown as { OAUTH_CLIENT_ID: string; BUNDLE: string };
 
 export const ORIGIN = "https://installer.example";
 
-/** installerから外への通信を、すべてモックにつなぐ */
+/** installerから外部への通信を、すべてモックに置き換える */
 interface Options {
   accounts?: string[];
-  /** 何回目の確認で、nexusのURLが応答するか */
+  /** nexusのURLが応答するまでの確認回数 */
   readyAfter?: number;
-  /** 待つ処理を終わらせない */
+  /** 待機処理を完了させない */
   isWaitingForever?: boolean;
 }
 
@@ -76,7 +76,7 @@ export async function post(path: string, body: object, { cookie = "", origin = O
   return { response, text };
 }
 
-/** フォームを送り、ログインから戻ったところまで進める */
+/** フォームを送信し、ログインが完了したところまで進める */
 export async function login(body: object) {
   const { response, text } = await post("/api/login", body);
   const cookie = response.headers.get("Set-Cookie")?.split(";")[0];
@@ -84,7 +84,7 @@ export async function login(body: object) {
   return { cookie, body: { code: "code", state } };
 }
 
-/** フォームを送り、ログインして、デプロイが終わるまで進める */
+/** フォームを送信してログインし、デプロイが終わるまで進める */
 export async function setup(kind: string, values: object, signal?: AbortSignal) {
   const { cookie, body } = await login({ kind, values });
   const { response, text } = await post("/api/setup", body, { cookie, signal });

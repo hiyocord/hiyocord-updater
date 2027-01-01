@@ -1,15 +1,15 @@
 # hiyocord-updater
 
-hiyocordを利用者のCloudflareにデプロイし、自動で更新します。
+hiyocordを利用者のCloudflareアカウントにデプロイし、自動で更新します。
 
 |  | 役割 |
 | --- | --- |
-| [installer](packages/installer/README.md) | 画面から入力された値で、nexus、updater、updater loaderをデプロイする |
+| [installer](packages/installer/README.md) | 画面で入力された値を使い、nexus、updater、updater loaderをデプロイする |
 | updater | nexusと各サービスを更新する。nexusから依頼を受けて、サービスを追加する |
 | updater loader | 最新のupdaterをデプロイする |
 
-- GitHub Releasesで配布中の、新しいバージョンにだけ更新します。
-- 動作を確認してから切り替え、動かなければ前のバージョンに戻します(nexusとサービス)。
+- GitHub Releasesで配布中のバージョンのうち、現在より新しいものにだけ更新します。
+- nexusとサービスは、新しいバージョンの動作を確認してから切り替えます。問題があれば前のバージョンに戻します。
 - updaterとupdater loaderは、公開URLを持ちません。
 
 ## ドキュメント
@@ -20,4 +20,4 @@ hiyocordを利用者のCloudflareにデプロイし、自動で更新します�
 
 ## ライセンス
 
-[MIT](LICENSE)。ロゴは含みません。ビルドのときに取得するロゴは、[hiyocord/brand-assets](https://github.com/hiyocord/brand-assets)のライセンスに従います。
+[MIT](LICENSE)。ロゴは含みません。ビルド時に取得するロゴは、[hiyocord/brand-assets](https://github.com/hiyocord/brand-assets)のライセンスに従います。

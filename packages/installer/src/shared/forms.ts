@@ -1,4 +1,4 @@
-/** 入力欄の定義。画面での入力と、サーバーでの確認の両方に使う */
+/** 入力欄の定義。画面の入力欄とサーバーでの検証の両方に使う */
 export type SetupKind = "install" | "repair";
 
 export interface Field {
@@ -18,8 +18,8 @@ export const FORMS: Record<SetupKind, Field[]> = {
   install: [
     {
       name: "name",
-      label: "配置する名前",
-      help: "Workerの名前と、URLの一部になります。小文字の英数字とハイフンが使えます。",
+      label: "nexusの名前",
+      help: "Workerの名前になり、URLの一部にも使われます。小文字の英数字とハイフンが使えます。",
       pattern: NAME_PATTERN,
       defaultValue: "hiyocord-nexus",
     },
@@ -51,8 +51,8 @@ export const FORMS: Record<SetupKind, Field[]> = {
     },
     {
       name: "LOGIN_ALLOW_USER",
-      label: "管理画面に入れる人のユーザーID",
-      help: "ユーザー名ではなく、数字のIDです。複数のときはカンマで区切ります。",
+      label: "管理画面へのログインを許可するユーザーID",
+      help: "ユーザー名ではなく、数字のIDです。複数指定する場合はカンマで区切ります。",
       pattern: "\\d{17,20}(,\\d{17,20})*",
     },
   ],
@@ -60,7 +60,7 @@ export const FORMS: Record<SetupKind, Field[]> = {
     {
       name: "name",
       label: "nexusの名前",
-      help: "配置済みのnexusのWorkerの名前です。",
+      help: "デプロイ済みのnexusのWorker名です。",
       pattern: NAME_PATTERN,
       defaultValue: "hiyocord-nexus",
     },

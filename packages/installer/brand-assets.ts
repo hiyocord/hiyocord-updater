@@ -3,7 +3,7 @@ import type { Plugin } from "vite";
 const COMMIT = "294918f26597da6592a7c3e19a2ed406baa66180";
 const LOGO_URL = `https://raw.githubusercontent.com/hiyocord/brand-assets/${COMMIT}/logos/hiyocord-logo-1.png`;
 
-/** ビルドのときにhiyocord/brand-assetsからロゴを取得し、/logo.pngとして使えるようにする */
+/** ビルド時にhiyocord/brand-assetsからロゴを取得し、/logo.pngとして使えるようにする */
 export function brandAssets(): Plugin {
   return {
     name: "brand-assets",

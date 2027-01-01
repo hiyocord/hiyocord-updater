@@ -24,7 +24,7 @@ export function Progress() {
     };
     const fail = (message: string) => setResult((current) => current ?? { type: "failed", message });
     start(onEvent)
-      .then(() => fail("途中で接続が切れました。Cloudflareの画面で、作りかけのWorkerが残っていないか確かめてください"))
+      .then(() => fail("途中で接続が切れました。Cloudflareの画面で、作成途中のWorkerが残っていないか確認してください"))
       .catch((e: Error) => fail(e.message));
   }, []);
 
@@ -57,7 +57,7 @@ export function Progress() {
 
 function getTitle(result: Result | undefined) {
   if (!result) {
-    return "配置しています";
+    return "処理しています";
   }
   return result.type === "done" ? "完了しました" : "失敗しました";
 }
@@ -67,7 +67,7 @@ function Done({ kind, nexusUrl, warning }: Extract<Result, { type: "done" }>) {
     <>
       {warning && (
         <p className="message message-error" role="alert">
-          {warning}。1日1回の自動更新のときに、もう一度つなぎます。
+          {warning}。次回の定期実行時に再試行します。
         </p>
       )}
       {kind === "install" && (

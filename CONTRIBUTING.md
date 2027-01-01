@@ -8,12 +8,12 @@
 | --- | --- |
 | `packages/updater/` | nexusとサービスを更新し、サービスを追加する |
 | `packages/loader/` | updater loader |
-| `packages/installer/` | 利用者のCloudflareにデプロイするWebアプリ(React、Hono)。配布中のupdaterとupdater loaderを使う |
+| `packages/installer/` | 配布中のnexus、updater、updater loaderを、利用者のCloudflareアカウントにデプロイするWebアプリ(React、Hono) |
 | `packages/shared/` | 共通の処理と、updaterとupdater loaderに渡す設定 |
 
 ビルドには[Vite](https://vite.dev/)、Cloudflareへのデプロイには[cf](https://developers.cloudflare.com/cf/)を使います。
 
-updaterのテストは、ビルドしたファイルをローカルのWorkflowsとKVで動かします。Cloudflare APIとGitHub Releasesへの通信は、`packages/shared/test/` のモックで代替します。
+updaterのテストは、ビルドしたファイルを、ローカルのWorkflowsとKVで実行します。Cloudflare APIとGitHub Releasesへの通信は、`packages/shared/test/` のモックで代替します。
 
 ## 開発
 
@@ -30,16 +30,17 @@ npm test
 
 バージョンは[changesets](https://github.com/changesets/changesets)で管理します。
 
-1. 利用者に届けたい変更のPRに、`npx changeset` で作ったファイルを含める。`packages/shared/` か `packages/loader/` だけを変えた場合も、updaterのバージョンは自動で上がる
-2. `master` にマージすると、バージョンを上げるPR(Version Packages)が作られる
-3. そのPRをマージすると、`hiyocord-updater@<バージョン>` のReleaseで、updaterとupdater loaderが配られる
+1. 利用者に配布する変更のPRに、`npx changeset` で作成したファイルを含める。`packages/shared/` か `packages/loader/` だけを変更した場合も、updaterのバージョンは自動で上がる
+2. `master` にマージすると、バージョンを上げるPR(Version Packages)が作成される
+3. そのPRをマージすると、`hiyocord-updater@<バージョン>` のReleaseが作成され、updaterとupdater loaderが配布される
 
 installerは、`master` にマージするたびにデプロイされます。
 
 リポジトリのSettings > Releasesで、immutable releasesを有効にしておきます。
 
-updater loaderは、updaterと同じ条件(メジャー更新はしない、`paused` と `delay_hours` に従う)でupdaterを更新します。動作は確かめず、前のバージョンにも戻しません。壊れたバージョンを配ったときは、直したバージョンを出せば更新されます。
+updater loaderがupdaterを更新する条件は、updaterがnexusを更新する条件と同じです(メジャーアップデートは対象外で、`paused` と `delay_hours` に従います)。ただし、動作確認とロールバックは行いません。不具合のあるバージョンを配布した場合は、修正版を公開してください。
 
-## まだないもの
+## 未実装の機能
 
-- サービスの削除と、問題のあるバージョンを止める停止リスト
+- サービスの削除
+- 問題のあるバージョンの配布を止める停止リスト

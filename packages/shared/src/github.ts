@@ -29,7 +29,7 @@ export async function downloadFiles(source: Source, release: Release): Promise<F
 
 /**
  * 「<ID>@<バージョン>」というタグから、最も新しい安定版を選ぶ。
- * GitHubのAPIは、同じIPアドレスを使うほかのWorkerと回数の制限を分け合うので、Gitのプロトコルを使う
+ * GitHubのAPIは、同じIPアドレスを使うほかのWorkerとレート制限を共有するため、Gitのプロトコルを使う
  * @see https://git-scm.com/docs/protocol-v2#_ls_refs
  */
 async function findLatestVersion({ id, repository }: Source) {
@@ -76,7 +76,7 @@ async function get(path: string, maxSize: number, init?: RequestInit) {
   return response.body ? readAll(response.body, maxSize) : new Uint8Array();
 }
 
-/** 大きすぎるデータは、最後まで読まずにやめる */
+/** 上限を超えるデータは、途中で読み込みを中止する */
 async function readAll(stream: ReadableStream<Uint8Array<ArrayBuffer>>, maxSize: number) {
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
@@ -112,11 +112,11 @@ function readTar(tar: Uint8Array<ArrayBuffer>): Files {
 
     const start = offset + TAR_BLOCK;
     if (!(size >= 0) || start + size > tar.length) {
-      throw new NonRetryableError(`成果物が壊れています: ${path}`);
+      throw new NonRetryableError(`成果物が破損しています: ${path}`);
     }
     if (!isDirectory) {
       if (files.has(path) || path.split("/").some((it) => it === "" || it === "." || it === "..")) {
-        throw new NonRetryableError(`成果物のファイルの名前が正しくありません: ${path}`);
+        throw new NonRetryableError(`成果物のファイル名が正しくありません: ${path}`);
       }
       files.set(path, tar.subarray(start, start + size));
     }

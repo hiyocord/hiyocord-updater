@@ -1,4 +1,4 @@
-/** nexusとサービスをつなぐ */
+/** nexusとサービスを接続する */
 import { NonRetryableError } from "cloudflare:workflows";
 import {
   api,
@@ -10,10 +10,10 @@ import {
 } from "hiyocord-shared/cloudflare";
 import type { PublicTarget, Release, ServiceTarget, UpdaterEnv } from "hiyocord-shared/types";
 
-/** nexusは、サービスのWorkerの名前からbindingの名前を組み立てて使う */
+/** nexusは、サービスのWorkerの名前からbindingの名前を決めて使う */
 const bindingName = (service: string) => `SERVICE_${service.toUpperCase().replaceAll("-", "_")}`;
 
-/** 追加済みのサービスを、nexusに付けたservice bindingから調べる */
+/** 追加済みのサービスを、nexusのservice bindingから取得する */
 export async function findServices(env: UpdaterEnv, nexus: PublicTarget) {
   const { bindings } = await getActiveVersion(env, nexus.name);
   return bindings.flatMap(({ type, name, service }) =>
@@ -21,7 +21,7 @@ export async function findServices(env: UpdaterEnv, nexus: PublicTarget) {
   );
 }
 
-/** updaterと、新しいサービスへのservice bindingを、nexusに足す */
+/** updaterと、新しいサービスへのservice bindingを、nexusに追加する */
 export async function bindServices(env: UpdaterEnv, nexus: PublicTarget, services: string[] = []) {
   const current = await getConfigurableVersion(env, nexus);
   const connected = new Set(current.bindings.map(({ name }) => name));
@@ -40,8 +40,8 @@ export async function bindServices(env: UpdaterEnv, nexus: PublicTarget, service
 }
 
 /**
- * 設定を変えられる状態の、今のバージョンを返す。
- * 設定の変更は最後にアップロードしたバージョンが元になるので、それが使われていなければ、変更すると別のバージョンに切り替わってしまう
+ * 現在のバージョンを、設定を変更できる状態か確認してから返す。
+ * 設定の変更は最後にアップロードしたバージョンを基に行われる。それがデプロイ中のバージョンでなければ、変更によって別のバージョンに切り替わってしまう
  */
 export async function getConfigurableVersion(env: UpdaterEnv, nexus: PublicTarget): Promise<WorkerVersion> {
   const [active, another] = await getDeployedVersions(env, nexus.name);
@@ -51,7 +51,7 @@ export async function getConfigurableVersion(env: UpdaterEnv, nexus: PublicTarge
   const latest = await getVersion(env, nexus.name, "latest");
   if (latest.id !== active.version_id) {
     throw new NonRetryableError(
-      "nexusの更新に失敗した版が残っています。nexusが更新されるまで、サービスを追加できません",
+      "更新に失敗したバージョンがnexusに残っています。nexusの更新が成功するまで、サービスを追加できません",
     );
   }
   return latest;
@@ -81,7 +81,7 @@ export async function registerManifest(nexus: PublicTarget, service: ServiceTarg
 
 /**
  * 追加に失敗したサービスの登録を、承認待ちのものに限って取り消す。
- * 誰でも呼べるURLなので、nexusは、KVに書ける相手からの依頼であることをキーの有無で確かめる
+ * 認証のないエンドポイントなので、nexusは、KVに書き込める相手からのリクエストであることをキーの有無で確認する
  */
 export async function discardManifest(env: UpdaterEnv, nexus: PublicTarget, name: string) {
   await env.KV.put(`updater:discard:${name}`, "1", { expirationTtl: 10 * 60 });

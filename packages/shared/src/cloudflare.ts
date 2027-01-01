@@ -31,7 +31,7 @@ export class ApiError extends Error {
   }
 }
 
-/** 応答の形は検証しないので、Tは呼び出す側が書く */
+/** 応答の型は検証しないため、Tは呼び出し側で指定する */
 export async function api<T = unknown>(
   account: Account,
   method: string,
@@ -54,7 +54,7 @@ export async function api<T = unknown>(
   const json = (await response.json().catch(() => ({}))) as ApiResponse<T>;
   if (!response.ok || json.success === false) {
     const errors = (json.errors ?? []).map(({ code, message }) => `${code}: ${message}`).join(", ");
-    // アカウントIDを出さないように、パスは末尾だけにする
+    // アカウントIDを出力しないように、パスの末尾だけを使う
     const resource = path.replace(/\?.*$/, "").split("/").at(-1);
     throw new ApiError(`${method} ${resource} に失敗 (${response.status} ${errors})`, response.status);
   }
@@ -81,7 +81,7 @@ export const scriptPath = (account: Account, name: string) => `/accounts/${accou
 export const getVersion = (account: Account, name: string, version: string) =>
   api<WorkerVersion>(account, "GET", `${workersPath(account)}/${name}/versions/${version}`);
 
-/** 今デプロイされているバージョン。切り替えの途中なら2つある */
+/** 現在デプロイされているバージョン。段階的な切り替え中は2つになる */
 export async function getDeployedVersions(account: Account, name: string) {
   const { deployments } = await api<{ deployments: { versions: DeployedVersion[] }[] }>(
     account,
@@ -95,7 +95,7 @@ export async function getActiveVersion(account: Account, name: string) {
   const versions = await getDeployedVersions(account, name);
   const active = versions.find((it) => it.percentage === 100);
   if (!active) {
-    throw new Error(`${name}の現在の版を特定できません`);
+    throw new Error(`${name}の現在のバージョンを特定できません`);
   }
   return getVersion(account, name, active.version_id);
 }

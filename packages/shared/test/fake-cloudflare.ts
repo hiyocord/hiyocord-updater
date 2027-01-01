@@ -32,9 +32,9 @@ export class FakeCloudflare {
   readonly workflows = new Map<string, any>();
   readonly assets: { type: string; text: string }[] = [];
   tokens: Token[] = [];
-  /** 変更を伴う呼び出し */
+  /** リソースを変更する呼び出し */
   readonly writes: string[] = [];
-  /** Workflowの実行の結果。1回の確認ごとに1つ進み、最後のものは残る */
+  /** Workflowの実行の結果。取得するたびに次の結果に進み、最後の結果は繰り返し返す */
   instances: object[] = [];
   /** 呼び出しの先頭と、失敗させる残りの回数 */
   private readonly failures = new Map<string, number>();
@@ -74,7 +74,7 @@ export class FakeCloudflare {
     return version;
   }
 
-  /** 最後のバージョンの設定の値 */
+  /** 最新のバージョンの設定値 */
   settings(name: string): Record<string, any> {
     const { bindings } = this.latestVersion(name);
     return Object.fromEntries(
@@ -161,7 +161,7 @@ export class FakeCloudflare {
       const version = versionId === "latest" ? latest : worker.versions.find((it) => it.id === versionId);
       return { id: version?.id, annotations: { "workers/tag": version?.tag }, bindings: version?.bindings };
     }
-    // POSTは設定をすべて置き換え、PATCHは最後のバージョンに足す
+    // POSTは設定をすべて置き換え、PATCHは最新のバージョンに追加する
     const added = Object.entries<object>(body.env ?? {}).map(([key, value]) => ({ name: key, ...value }) as Binding);
     const bindings = method === "PATCH" ? [...(latest?.bindings ?? []), ...added] : body.bindings;
     const id = this.addVersion(worker, { tag: body.annotations?.["workers/tag"], bindings, upload: body });

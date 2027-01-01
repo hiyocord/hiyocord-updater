@@ -1,4 +1,4 @@
-/** 成果物のrelease.jsonを確かめる */
+/** 成果物のrelease.jsonを検証する */
 import { NonRetryableError } from "cloudflare:workflows";
 import type { Release, Source } from "./types.ts";
 
@@ -34,7 +34,7 @@ const WORKER_CHECKS: Record<string, (value: unknown) => boolean> = {
 export function parseRelease(text: string, source: Source, version: string): Release {
   const release = parseJson(text);
   if (release.schema_version !== 1 || release.id !== source.id || release.version !== version) {
-    throw new NonRetryableError("対象と違う成果物です");
+    throw new NonRetryableError("対象と異なる成果物です");
   }
 
   const { health_path, worker, bundle, manifest, inputs } = release;

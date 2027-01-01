@@ -2,7 +2,7 @@
   "name": "hiyocord-installer",
   "version": "0.1.0",
   "private": true,
-  "description": "hiyocordを利用者のCloudflareに配置するWebアプリ",
+  "description": "利用者のCloudflareアカウントにhiyocordをデプロイするWebアプリ",
   "license": "MIT",
   "type": "module",
   "scripts": {

@@ -1,4 +1,4 @@
-/** WorkerやKVを新しく作る */
+/** WorkerやKVを作成する */
 import { ApiError, api, workersPath } from "./cloudflare.ts";
 import type { Account } from "./types.ts";
 
@@ -17,7 +17,7 @@ interface WorkerResponse {
 
 export type Binding = { type: string; name: string } & Record<string, unknown>;
 
-/** 本体をデプロイするまでの間、仮に置いておくコード */
+/** 本体をデプロイするまでの間、仮にデプロイするコード */
 export const PLACEHOLDER = 'export default { fetch: () => new Response("installing", { status: 503 }) };';
 
 export const RUNTIME = {
@@ -90,7 +90,7 @@ export async function uploadWorker(
   });
 }
 
-/** 既になければ何もしない。やり直しても失敗しないようにする */
+/** 存在しなければ何もしない。再試行しても失敗しないようにする */
 export async function deleteIfExists(account: Account, path: string) {
   try {
     await api(account, "DELETE", path);
@@ -101,7 +101,7 @@ export async function deleteIfExists(account: Account, path: string) {
   }
 }
 
-/** ほかのWorkerからつながれていても削除する */
+/** ほかのWorkerからバインドされていても削除する */
 export const deleteWorker = (account: Account, id: string) =>
   deleteIfExists(account, `${workersPath(account)}/${id}?force=true`);
 
@@ -114,7 +114,7 @@ export async function createKv(account: Account, title: string) {
 
 export const deleteKv = (account: Account, id: string) => deleteIfExists(account, `${kvPath(account)}/${id}`);
 
-/** 作った直後のWorkerは、応答するまで時間がかかることがある */
+/** 作成直後のWorkerは、応答するまでに時間がかかることがある */
 export async function isPlaceholderReady(url: string) {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
@@ -133,7 +133,7 @@ export const textBindings = (values: Record<string, string>): Binding[] =>
 export const secretBindings = (values: Record<string, string>): Binding[] =>
   Object.entries(values).map(([name, text]) => ({ type: "secret_text", name, text }));
 
-/** nexusとサービスが、互いを確かめるための鍵 */
+/** nexusとサービスが相互に認証するための鍵 */
 export async function createKeyPair() {
   const keys = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
   return {

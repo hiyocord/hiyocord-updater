@@ -1,4 +1,4 @@
-/** デプロイの進み具合。1行に1つのJSONとして送る */
+/** デプロイの進捗。1行につき1つのJSONとして送信する */
 export type SetupEvent =
   | { type: "progress"; message: string }
   | { type: "done"; kind: "install" | "repair"; nexusUrl: string; warning?: string }

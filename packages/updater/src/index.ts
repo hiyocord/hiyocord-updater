@@ -14,9 +14,9 @@ export { NexusLock } from "./lock.ts";
 /** nexusがservice bindingで呼び出す */
 export class Requests extends WorkerEntrypoint<UpdaterEnv> {
   /**
-   * KVに置いた依頼を始める
-   * @param key 依頼のキー。省略すると、KVにあるすべての依頼を始める
-   * @returns 依頼の名前ごとの、Workflowの実行のID。既に始めていればnull
+   * KVに書き込まれた依頼の処理を開始する
+   * @param key 依頼のキー。省略すると、KVにあるすべての依頼を処理する
+   * @returns 依頼の名前ごとの、WorkflowインスタンスのID。開始済みの場合はnull
    */
   async notify(key?: string) {
     const requests = key ? [parseKey(key)] : await findRequests(this.env);
@@ -25,7 +25,7 @@ export class Requests extends WorkerEntrypoint<UpdaterEnv> {
 }
 
 export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams> {
-  /** 無料プランの外部通信の上限は実行ごとなので、Workerごとに実行を分ける */
+  /** 無料プランの外部通信の上限はインスタンスごとに適用されるため、Workerごとにインスタンスを分ける */
   override async run({ payload, instanceId }: WorkflowEvent<UpdateParams>, step: WorkflowStep) {
     const nexus: PublicTarget = JSON.parse(this.env.NEXUS);
     switch (payload?.type) {
@@ -48,8 +48,11 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
     try {
       await step.do("bind", RETRY, () => bindServices(this.env, nexus));
     } catch (e) {
-      // nexusの更新は終わっているので、失敗にはしない。次の実行でまた試す
-      return { ...result, warning: `updaterをnexusにつなげないため、まだサービスを追加できません: ${stepErrorOf(e)}` };
+      // nexusの更新は完了しているため、失敗として扱わない。次回の実行で再試行する
+      return {
+        ...result,
+        warning: `updaterをnexusに接続できなかったため、サービスを追加できません: ${stepErrorOf(e)}`,
+      };
     }
     return result;
   }
@@ -64,7 +67,7 @@ export class UpdateWorkflow extends WorkflowEntrypoint<UpdaterEnv, UpdateParams>
       await lockNexus(this.env, step, id);
       return await installService(this.env, nexus, key, step);
     } finally {
-      // 依頼には、利用者が入力した秘密の値が含まれることがある
+      // 依頼には、利用者が入力したシークレットが含まれることがある
       await step.do("forget", RETRY, () => this.env.KV.delete(key));
     }
   }
@@ -91,7 +94,7 @@ async function startInstalls(env: UpdaterEnv, requests: InstallRequestKey[]) {
     try {
       started[name] = await start(env, { type: "install", name, key }, id);
     } catch (e) {
-      // 同じIDの実行は作れないので、同じ依頼を二重に始めることはない
+      // 同じIDのインスタンスは作成できないため、同じ依頼を二重に処理することはない
       if (!messageOf(e).includes("already_exists")) {
         throw e;
       }

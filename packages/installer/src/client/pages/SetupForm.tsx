@@ -3,8 +3,8 @@ import { type Field, FORMS, type SetupKind } from "../../shared/forms.ts";
 import { startLogin } from "../api.ts";
 
 const TEXT = {
-  install: { title: "新しく配置する", submit: "Cloudflareにログインして配置する" },
-  repair: { title: "自動更新を直す", submit: "Cloudflareにログインして直す" },
+  install: { title: "新規セットアップ", submit: "Cloudflareにログインしてセットアップする" },
+  repair: { title: "自動更新を復旧する", submit: "Cloudflareにログインして復旧する" },
 };
 
 export function SetupForm({ kind }: { kind: SetupKind }) {
@@ -35,7 +35,7 @@ export function SetupForm({ kind }: { kind: SetupKind }) {
           <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">
             Discord Developer Portal
           </a>
-          でアプリを作り、値を写してください。
+          でアプリを作成し、値をコピーしてください。
         </p>
       )}
       <form onSubmit={submit} autoComplete="off">
@@ -47,7 +47,7 @@ export function SetupForm({ kind }: { kind: SetupKind }) {
             {error}
           </p>
         )}
-        <p className="message">次の画面では、配置するアカウントを1つだけ選んでください。</p>
+        <p className="message">次の画面では、デプロイ先のアカウントを1つだけ選んでください。</p>
         <button type="submit" className="button" disabled={isSubmitting}>
           {TEXT[kind].submit}
         </button>

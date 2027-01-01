@@ -1,18 +1,18 @@
 import type { SetupEvent } from "../shared/events.ts";
 import type { SetupKind } from "../shared/forms.ts";
 
-/** @returns Cloudflareにログインする画面のURL */
+/** @returns Cloudflareのログイン画面のURL */
 export async function startLogin(kind: SetupKind, values: Record<string, string>) {
   const response = await post("/api/login", { kind, values });
   const { url } = (await response.json()) as { url: string };
   return url;
 }
 
-/** デプロイを始め、進み具合が届くたびにonEventを呼ぶ */
+/** デプロイを開始し、進捗が届くたびにonEventを呼び出す */
 export async function runSetup(code: string, state: string, onEvent: (event: SetupEvent) => void) {
   const response = await post("/api/setup", { code, state });
   if (!response.body) {
-    throw new Error("進み具合を受け取れませんでした");
+    throw new Error("進捗を受信できませんでした");
   }
 
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();

@@ -1,80 +1,80 @@
 # 仕組みと責務
 
-## 分担
+## 役割分担
 
 |  | 責務 | Cloudflareのトークン |
 | --- | --- | --- |
-| [installer](../packages/installer/README.md) | nexus、updater、updater loaderをデプロイする | 利用者がログインしている間だけ使い、終わったら失効させる |
-| nexus | 設定と依頼をKVに書き、結果を表示する | 持たない |
+| [installer](../packages/installer/README.md) | nexus、updater、updater loaderをデプロイする | 利用者がログインしている間だけ使い、処理の完了後に失効させる |
+| nexus | 設定と依頼をKVに書き込み、結果を表示する | 持たない |
 | [updater](../packages/updater/src/index.ts) | nexusと各サービスを更新し、サービスを追加する | WorkerとKVを作成、変更できる |
 | [updater loader](../packages/loader/src/index.ts) | 最新のupdaterをデプロイする | updaterだけを変更できる |
 
-updaterは別のWorkerが更新するので、壊れたupdaterを配っても、直したバージョンを出せば復旧します。**updater loader自身は自動更新されないので、機能を増やしません。** 共通の処理は[update.ts](../packages/shared/src/update.ts)にあり、変更するとupdater loaderにも影響します。
+updaterは別のWorker(updater loader)が更新するため、updaterに不具合があっても、修正版を公開すれば復旧します。**updater loader自身は自動更新の対象外なので、機能を増やしません。** 共通の処理は[update.ts](../packages/shared/src/update.ts)にあり、変更するとupdater loaderにも影響します。
 
-updaterのトークンは、アカウント内のすべてのWorkerとKVを操作できます。Workerの作成だけを許す権限がないためです。コードの上では、nexusと、自分が作ったWorker(タグ `hiyocord-service:<nexusの名前>`)だけを変更します。
+updaterのトークンは、アカウント内のすべてのWorkerとKVを操作できます。Workerの作成だけを許可する権限がないためです。実装上は、nexusと、updater自身が作成したWorker(タグ `hiyocord-service:<nexusの名前>`)だけを変更します。
 
-## 更新するバージョン
+## 更新対象のバージョン
 
-- 取得元のリポジトリの `<ID>@<バージョン>` というタグから、最も新しい安定版を選びます。`1.3.0-beta.1` のようなプレリリースは使いません。
-- 今より新しいバージョンにだけ更新します。今のバージョンは、Workerのバージョンに付けたタグ(`workers/tag`)で判断します。
-- メジャー更新は自動では行いません。KVなどが増えるバージョンは、引き継ぐ設定がないためアップロードに失敗し、更新されません。
-- 定期実行で新しいバージョンを見つけたら、その実行で更新します。待ちたい場合は `delay_hours` を設定します。
+- 取得元のリポジトリの `<ID>@<バージョン>` というタグから、最も新しい安定版を選びます。`1.3.0-beta.1` のようなプレリリースは対象外です。
+- 現在より新しいバージョンにだけ更新します。現在のバージョンは、Workerのバージョンに付けたタグ(`workers/tag`)で判断します。
+- メジャーアップデートは、自動では行いません。KVなどのbindingが追加されたバージョンは、引き継ぐ設定がないためアップロードに失敗し、更新されません。
+- 定期実行で新しいバージョンを検出すると、その実行の中で更新します。更新を遅らせる場合は、`delay_hours` を設定します。
 
 ## 更新の流れ
 
-nexusのWorkerを変更する処理(nexusの更新と、サービスの追加)は、同時に1つだけ実行します。Durable Object([lock.ts](../packages/updater/src/lock.ts))がWorkflowの実行のIDを覚え、その実行が終わるまでほかの実行を待たせます。異常終了した実行のロックは、自動で外れます。
+nexusのWorkerを変更する処理(nexusの更新と、サービスの追加)は、排他制御によって1つずつ実行します。Durable Object([lock.ts](../packages/updater/src/lock.ts))がWorkflowインスタンスのIDを記録し、そのインスタンスが終了するまで、ほかのインスタンスを待機させます。インスタンスが異常終了した場合も、ロックは自動で解放されます。
 
-無料プランの上限は、[CPU時間(10ms)がステップごと、外部通信(50回)が実行ごと](https://developers.cloudflare.com/workflows/reference/limits/)です。定期実行は対象ごとの実行を始めるだけにし、それぞれの実行をステップに分けています。
+無料プランの[上限](https://developers.cloudflare.com/workflows/reference/limits/)は、CPU時間がステップごとに10ms、外部通信がインスタンスごとに50回です。このため、定期実行では更新対象ごとにインスタンスを起動し、各インスタンスの処理を複数のステップに分けています。
 
 | ステップ | 内容 |
 | --- | --- |
-| `check` | `release.json` を読み、今のバージョンと比べる |
-| `assets` | 管理画面の新しいファイルだけを送る |
-| `code` | Workerのコードを送る。KVなどの設定とSecretは今のものを引き継ぐ |
-| `stage` | 新しいバージョンを**0%でデプロイ**する。利用者には前のバージョンが応答し続ける |
-| `health` | [Version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/)で新しいバージョンにだけリクエストを送り、`health_path` が200と自分のバージョンのIDを返すことを確かめる |
-| `promote` | 新しいバージョンを100%に切り替える |
+| `check` | `release.json` を取得し、現在のバージョンと比較する |
+| `assets` | 静的ファイルのうち、変更があったものだけをアップロードする |
+| `code` | Workerのコードをアップロードする。KVなどの設定とSecretは、現在のバージョンから引き継ぐ |
+| `stage` | 新しいバージョンを**0%でデプロイ**する。この時点では、利用者のリクエストには前のバージョンが応答する |
+| `health` | [Version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/)で新しいバージョンにだけリクエストを送り、`health_path` が200と自分のバージョンのIDを返すことを確認する |
+| `promote` | 新しいバージョンに完全に切り替える(100%) |
 | `register` | サービスの場合は、新しいコマンドや権限をnexusに登録する |
-| `restore` | 途中で失敗したら、前のバージョンだけに戻す |
-| `bind` | nexusの場合は、`UPDATER` のservice bindingがなければ足す。失敗しても更新は成功とし、結果に警告を残す |
+| `restore` | 途中で失敗した場合に、前のバージョンに戻す |
+| `bind` | nexusの場合は、`UPDATER` のservice bindingがなければ追加する。失敗しても更新は成功として扱い、結果に警告を記録する |
 
 updater loaderは `check`、`code`、`promote` だけを行います。
 
-## nexusとのやり取り
+## nexusとの連携
 
-nexusと共有するKVを使います。nexusは、依頼を置いたことを `UPDATER.notify(キー)`(service binding)で知らせます。
+nexusとupdaterは、共有するKVを介して連携します。nexusは、依頼を書き込んだことを、service bindingの `UPDATER.notify(キー)` で通知します。
 
-| キー | 書く側 | 内容 |
+| キー | 書き込む側 | 内容 |
 | --- | --- | --- |
-| `updater:request:<名前>:<毎回違う値>` | nexus | サービスの追加の依頼。終わったらupdaterが消す |
+| `updater:request:<名前>:<一意な値>` | nexus | サービスの追加の依頼。処理が終わるとupdaterが削除する |
 | `updater:install:<名前>` | updater | サービスの追加の結果 |
-| `updater:discard:<Worker名>` | updater | 追加に失敗したサービスの登録を取り消す許可。nexusは、このキーがあるときだけ取り消す |
-| `updater:settings` | nexus | `paused`(停止する)、`delay_hours`(見つけてから待つ時間。1日1回の実行なら、20で約1日) |
-| `updater:status:<Worker名>` | updater、updater loader | 最後の結果 |
-| `updater:seen:<Worker名>` | updater、updater loader | 見つけたバージョンと日時 |
+| `updater:discard:<Worker名>` | updater | 追加に失敗したサービスの登録を取り消すための許可。nexusは、このキーがある場合だけ取り消しを受け付ける |
+| `updater:settings` | nexus | `paused`(自動更新を停止するか)、`delay_hours`(検出してから更新するまでの時間。定期実行は1日1回なので、20を指定すると約1日遅れる) |
+| `updater:status:<Worker名>` | updater、updater loader | 最新の更新結果 |
+| `updater:seen:<Worker名>` | updater、updater loader | 検出したバージョンと日時 |
 
-nexusとupdaterの取得元は、KVではなくデプロイするときの設定で決めます。
+nexusとupdaterの取得元は、KVではなくデプロイ時の設定で指定します。
 
 ## サービスの追加
 
-nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き、`UPDATER.notify()` を呼びます。知らせが届かなかった依頼は、次の定期実行で始めます。成果物は最初に確かめたバージョンを使い、途中で新しいバージョンが出ても変えません。
+nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き込み、`UPDATER.notify()` を呼びます。通知が届かなかった依頼は、次回の定期実行で処理します。デプロイするバージョンは最初の検証時に固定し、途中で新しいバージョンが公開されても変更しません。
 
-1. 依頼の形式、必要な入力(`release.json` の `inputs`)、nexusの状態を確かめる
-2. サービス用のKVと、`<nexusの名前>-<サービスのID>` という名前のWorkerを作る。既にあるWorkerは変更しない
-3. nexusと互いを確かめるための鍵(`HIYOCORD_*`)、`HIYOCORD_MANIFEST_ID`、`NEXUS_URL`、`NEXUS_PUBLIC_KEY` を設定する
-4. nexusの更新と同じ手順で本体をデプロイし、動作を確かめる。成果物には `health_path` が必要
+1. 依頼の形式、必要な入力(`release.json` の `inputs`)、nexusの状態を検証する
+2. サービス用のKVと、`<nexusの名前>-<サービスのID>` という名前のWorkerを作成する。同名のWorkerが既にある場合は中止する
+3. nexusとの相互認証に使う鍵(`HIYOCORD_*`)、`HIYOCORD_MANIFEST_ID`、`NEXUS_URL`、`NEXUS_PUBLIC_KEY` を設定する
+4. nexusの更新と同じ手順で本体をデプロイし、動作を確認する。成果物には `health_path` が必要
 5. 成果物の `manifest`(コマンドや権限)をnexusに登録する。IDはWorkerの名前になり、URLと公開鍵はupdaterが設定する
-6. nexusに `SERVICE_<Workerの名前>` というservice bindingを足す。nexusを更新しても引き継ぐ
+6. nexusに `SERVICE_<Workerの名前>` というservice bindingを追加する。このbindingは、nexusを更新しても引き継がれる
 
-サービスは、利用者がnexusの画面で承認するまで使われません。更新で権限が変わると、承認待ちに戻ります。追加に失敗したら、作ったものとnexusへの登録を消して、結果に理由を書きます。
+サービスは、利用者がnexusの画面で承認するまで有効になりません。更新によって権限が変わると、承認待ちに戻ります。追加に失敗した場合は、作成したリソースとnexusへの登録を削除し、失敗した理由を結果に記録します。
 
 ## 成果物
 
-配布する側は、次のようにします。
+成果物を配布する場合は、次の要件を満たしてください。
 
 - リポジトリの[immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)を有効にし、公開したファイルを後から差し替えられないようにする
-- `weather@1.2.0` のような `<ID>@<バージョン>` というタグのReleaseを作り、`release.json` と `bundle.tar.gz` を付ける。`release.json` には `bundle.tar.gz` のSHA-256を書く。壊れたファイルをデプロイしないために使う。IDが違えば、1つのリポジトリで複数のサービスを配れる
-- `health_path` は、`/` で始まるパスにする。別のサイトのURLは使えない
-- `HIYOCORD_` で始まる名前と、`NEXUS_URL`、`NEXUS_PUBLIC_KEY` は、updaterが値を決めるので、設定や入力の名前に使わない
-- `bundle.tar.gz` は20MBまで、展開した後は50MBまでにする
-- 壊れたバージョンを出したら、直したバージョンを出す。まだ更新していない利用者に届かないようにするには、Releaseとタグを消す
+- `weather@1.2.0` のような `<ID>@<バージョン>` というタグのReleaseを作成し、`release.json` と `bundle.tar.gz` を添付する。`release.json` には `bundle.tar.gz` のSHA-256を記載する(破損の検出に使う)。IDを分ければ、1つのリポジトリで複数のサービスを配布できる
+- `health_path` は、`/` で始まるパスにする。別のサイトのURLは指定できない
+- `HIYOCORD_` で始まる名前と、`NEXUS_URL`、`NEXUS_PUBLIC_KEY` は、updaterが値を設定するため、bindingや入力の名前に使わない
+- `bundle.tar.gz` は20MB以下、展開後は50MB以下にする
+- 不具合のあるバージョンを公開した場合は、修正版を公開する。未更新の利用者への配布を止めるには、Releaseとタグを削除する

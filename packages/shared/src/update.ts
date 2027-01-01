@@ -35,12 +35,12 @@ function reasonToSkip(installed: string, next: string) {
     return "最新です";
   }
   if (parseVersion(installed).major !== parseVersion(next).major) {
-    return `${next}はメジャー更新なので、自動では更新しません`;
+    return `${next}はメジャーアップデートなので、自動では更新しません`;
   }
   return undefined;
 }
 
-/** nexusの画面で、更新を止めるか遅らせているとき */
+/** nexusの画面で、自動更新が停止または延期されている場合 */
 async function reasonToWait(env: Env, target: Target, { version }: Release) {
   const { paused, delayHours } = await readSettings(env);
   if (paused) {
@@ -57,7 +57,7 @@ async function reasonToWait(env: Env, target: Target, { version }: Release) {
   } else if (Date.now() - seen.at >= delayHours * HOUR) {
     return undefined;
   }
-  return `${version}を見つけました。${delayHours}時間待ってから更新します`;
+  return `${version}を検出しました。検出から${delayHours}時間が経過した後に更新します`;
 }
 
 async function readSettings(env: Env) {
@@ -70,8 +70,8 @@ async function readSettings(env: Env) {
 }
 
 /**
- * 新しいバージョンをアップロードする。デプロイはまだしない
- * @param assetsToken 先に送った静的ファイルを使うためのトークン
+ * 新しいバージョンをアップロードする。デプロイはしない
+ * @param assetsToken アップロード済みの静的ファイルを使うためのトークン
  * @returns バージョンのID
  */
 export async function uploadVersion(account: Account, target: Target, release: Release, assetsToken?: string) {
@@ -92,14 +92,14 @@ export async function uploadVersion(account: Account, target: Target, release: R
     main_module: worker.main_module,
     compatibility_date: worker.compatibility_date,
     compatibility_flags: worker.compatibility_flags,
-    // KVのIDなど、利用者ごとに違う値は今のバージョンから引き継ぐ
+    // KVのIDなど、利用者ごとに違う値は現在のバージョンから引き継ぐ
     bindings: [
       ...worker.bindings.map(({ type, name }) => ({ type: type === "version_metadata" ? type : "inherit", name })),
       ...(target.inherit ?? []).map((name) => ({ type: "inherit", name })),
     ],
     keep_bindings: ["secret_text", "secret_key", "service"],
     annotations: { "workers/tag": release.version },
-    // 省くと、今あるDurable Objectが要らなくなったとみなされる
+    // 省略すると、既存のDurable Objectが不要になったとみなされる
     ...(worker.exports && { exports: worker.exports }),
     ...(assetsToken && { assets: { jwt: assetsToken, config: worker.assets } }),
   };
@@ -117,10 +117,10 @@ export async function deploy(account: Account, target: Target, versions: Record<
   });
 }
 
-/** ステップの外に出たエラーの文には、Workflowsが種類の名前を付ける */
+/** ステップの外に伝わったエラーのメッセージには、Workflowsがエラーの種類を付ける */
 export const stepErrorOf = (error: unknown) => messageOf(error).replace(/^(\w*Error: )+/, "");
 
-/** 実行した結果を、nexusの画面で見られるようにKVに残す */
+/** 実行結果を、nexusの画面で表示できるようにKVに記録する */
 export async function recorded<T extends object>(
   env: Env,
   step: Step,

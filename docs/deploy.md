@@ -21,42 +21,42 @@ export NEXUS_KV_ID=<nexusのKVのID>
 
 ## 1. updaterをデプロイする
 
-[APIトークン](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)を、自分のアカウントを対象に、次の権限で作ります。名前はCloudflare APIでの表記です。
+[APIトークン](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)を、自分のアカウントを対象に、次の権限で作成します。名前はCloudflare APIでの表記です。
 
 - `Workers Admin`
 - `Workers KV Storage Write`
 
-`packages/updater/secrets.json` に書いてデプロイします。終わったら、このファイルは消します。
+トークンを `packages/updater/secrets.json` に書き込んでデプロイします。デプロイが終わったら、このファイルを削除します。
 
 ```json
-{ "UPDATE_TOKEN": "<作ったトークン>" }
+{ "UPDATE_TOKEN": "<作成したトークン>" }
 ```
 
 ```bash
 npm run deploy -w hiyocord-updater -- --secrets-file secrets.json
 ```
 
-`<nexusの名前>-updater` というWorkerができます。
+`<nexusの名前>-updater` というWorkerが作成されます。
 
-## 2. 動作を確かめる
+## 2. 動作を確認する
 
 ```bash
 npx cf workflows instances create "$NEXUS_NAME-updater" --params '{"type":"nexus"}'
 ```
 
-結果は、Cloudflareの画面の **Workflows** で確かめます。
+結果は、Cloudflareの画面の **Workflows** で確認します。
 
-手動でデプロイしたnexusにはバージョンのタグがないので、**最初の実行で、配布中のバージョンに更新されます。** 成功すると、nexusに `UPDATER` というservice bindingが付き、管理画面からサービスを追加できるようになります。
+手動でデプロイしたnexusにはバージョンのタグがないので、**最初の実行で、配布中のバージョンに更新されます。** 成功すると、nexusに `UPDATER` というservice bindingが追加され、管理画面からサービスを追加できるようになります。
 
 ## 3. updater loaderをデプロイする
 
-updaterを自分で更新する場合は、不要です。**updaterの最初のReleaseが出るまで、この手順は使えません。**
+updaterを手動で更新する場合は不要です。**updaterの最初のReleaseが公開されるまで、この手順は使えません。**
 
-APIトークンは、`Individual Workers Editor` の権限で、`<nexusの名前>-updater` だけを対象にして作ります。1と同じように `packages/loader/secrets.json` に書きます。
+APIトークンは、`Individual Workers Editor` の権限で、`<nexusの名前>-updater` だけを対象に作成します。手順1と同様に、`packages/loader/secrets.json` に書き込みます。
 
 ```bash
 npm run deploy -w hiyocord-updater-loader -- --secrets-file secrets.json
 npx cf workflows instances create "$NEXUS_NAME-updater-loader"
 ```
 
-updater loaderは自動更新されません。新しくするときは、もう一度 `npm run deploy` を実行します。
+updater loaderは自動更新されません。更新する場合は、もう一度 `npm run deploy` を実行します。

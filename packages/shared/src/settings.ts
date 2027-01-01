@@ -20,7 +20,7 @@ export function loaderSettings(accountId: string, nexusName: string) {
   return { ACCOUNT_ID: accountId, UPDATER: JSON.stringify(target) };
 }
 
-/** 手動でデプロイするときの値を、環境変数から読む。配布用のビルド(mode: release)では仮の値にする */
+/** 手動デプロイに使う値を、環境変数から読み取る。配布用のビルド(mode: release)では仮の値にする */
 export function readDeployEnv(mode: string | undefined) {
   const read = (name: string) => {
     const value = mode === "release" ? "release" : process.env[name];

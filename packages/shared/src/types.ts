@@ -10,17 +10,17 @@ export interface Source {
 /** 更新するWorker */
 export interface Target extends Source {
   name: string;
-  /** 成果物には書かれていないが、今のバージョンから引き継ぐ設定の名前 */
+  /** 成果物には書かれていないが、現在のバージョンから引き継ぐ設定の名前 */
   inherit?: string[];
 }
 
-/** URLを持つWorker。切り替える前に動作を確かめられる */
+/** URLを持つWorker。切り替える前に動作を確認できる */
 export interface PublicTarget extends Target {
   url: string;
 }
 
 export interface ServiceTarget extends PublicTarget {
-  /** nexusがサービスを確かめる鍵 */
+  /** nexusがサービスを認証するための公開鍵 */
   publicKey: string;
 }
 
@@ -72,7 +72,7 @@ export interface UpdaterEnv extends WorkflowEnv {
   LOCK: DurableObjectNamespace<Rpc.DurableObjectBranded & { acquire(id: string): Promise<boolean> }>;
 }
 
-/** 省略すると、定期実行としてほかの実行を始める */
+/** 省略すると定期実行とみなし、対象ごとの実行を開始する */
 export type UpdateParams =
   { type: "nexus" } | { type: "service"; name: string } | { type: "install"; name: string; key: string };
 
@@ -80,7 +80,7 @@ export type UpdateResult = (
   | { updated: false; version?: string; reason: string }
   | { updated: true; version: string }
 ) & {
-  /** 更新は終わったが、利用者に知らせたいこと */
+  /** 更新には成功したが、利用者に通知すべき問題 */
   warning?: string;
 };
 
@@ -90,7 +90,7 @@ export interface InstallRequest {
   values?: Record<string, string>;
 }
 
-/** Workflowのステップのうち、使うもの */
+/** WorkflowStepのうち、使用するメソッド */
 export interface Step {
   do<T>(name: string, config: WorkflowStepConfig, callback: () => Promise<T>): Promise<T>;
   sleep(name: string, duration: WorkflowSleepDuration): Promise<void>;

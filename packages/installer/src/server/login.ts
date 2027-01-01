@@ -1,4 +1,4 @@
-/** ログインから戻るまで、入力をブラウザのCookieに預ける。サーバーには保存しない */
+/** ログインが完了するまで、入力をブラウザのCookieに保存する。サーバーには保存しない */
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { SetupKind } from "../shared/forms.ts";
@@ -19,7 +19,7 @@ export function saveLogin(c: Context, login: PendingLogin) {
   setCookie(c, COOKIE, value, { ...OPTIONS, maxAge: MAX_AGE_SECONDS });
 }
 
-/** 預けた入力を取り出し、ブラウザから消す */
+/** 保存した入力を取得し、Cookieを削除する */
 export function takeLogin(c: Context): PendingLogin | undefined {
   const value = getCookie(c, COOKIE, "host");
   deleteCookie(c, COOKIE, OPTIONS);
