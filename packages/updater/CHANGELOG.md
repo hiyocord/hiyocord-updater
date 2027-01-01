@@ -1,5 +1,14 @@
 # hiyocord-updater
 
+## 0.8.1
+
+### Patch Changes
+
+- [#22](https://github.com/hiyocord/hiyocord-updater/pull/22) [`22ed117`](https://github.com/hiyocord/hiyocord-updater/commit/22ed11772210b37e96a340bef082fdf46052ad0c) Thanks [@kurages](https://github.com/kurages)! - サービス追加の依頼に含まれるバージョンを固定して導入するようにした。nexusが画面に表示したバージョンと実際に導入するバージョンを一致させ、同意した権限と実体のずれを防ぐ。バージョンが省略された場合は従来どおり最新を導入する。更新は引き続き最新を解決するため、権限が増えなければ新しいバージョンが自動で反映される。
+- Updated dependencies [[`22ed117`](https://github.com/hiyocord/hiyocord-updater/commit/22ed11772210b37e96a340bef082fdf46052ad0c)]:
+  - hiyocord-shared@0.1.1
+  - hiyocord-updater-loader@0.1.1
+
 ## 0.8.0
 
 ### Minor Changes
