@@ -20,6 +20,13 @@ export type Binding = { type: string; name: string } & Record<string, unknown>;
 /** 本体をデプロイするまでの間、仮にデプロイするコード */
 export const PLACEHOLDER = 'export default { fetch: () => new Response("installing", { status: 503 }) };';
 
+/** @param durableObjects 仮のコードにも必要な、Durable Objectのクラス */
+export function placeholderCode(durableObjects: { class_name?: string }[]) {
+  const classNames = new Set(durableObjects.map((it) => it.class_name));
+  const classes = [...classNames].map((name) => `export class ${name} extends DurableObject {}`);
+  return ['import { DurableObject } from "cloudflare:workers";', ...classes, PLACEHOLDER].join("\n");
+}
+
 export const RUNTIME = {
   compatibilityDate: "2026-08-20",
   // global_fetch_strictly_public: 同じworkers.devにあるWorkerを、URLで呼び出すために必要

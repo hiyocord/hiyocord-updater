@@ -1,7 +1,7 @@
 import { SELF } from "cloudflare:test";
 import type { Release } from "hiyocord-shared/types";
 import { beforeEach, describe, expect, test } from "vitest";
-import { clearKv, env, fakeInternet, readResult, runLoader, runUpdater } from "./fake.ts";
+import { clearKv, env, fakeInternet, packFiles, packTar, readResult, runLoader, runUpdater } from "./fake.ts";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -33,13 +33,70 @@ test("設定とSecretを引き継いで更新し、動作を確認してから�
   expect(cloudflare.assets).toContainEqual({ type: "text/html; charset=utf-8", text: "<html></html>\n" });
 });
 
+describe("静的ファイルの_headersと_redirects", () => {
+  const files = { "worker/index.js": "export default {};", "assets/index.html": "<html></html>\n" };
+  const headers = "/*\n  X-Frame-Options: DENY\n";
+  const redirects = "/old /new 301\n";
+  const worker = {
+    main_module: "index.js",
+    compatibility_date: "2026-08-20",
+    bindings: [],
+    assets: { not_found_handling: "single-page-application", run_worker_first: ["/api/*"] },
+  };
+
+  const updateWith = async (added: Record<string, string>) => {
+    const bundle = await packFiles({ ...files, ...added });
+    const { cloudflare } = await fakeInternet({ bundle, release: { worker } });
+    expect(await updateNexus()).toMatchObject({ ok: true, version: "0.2.0" });
+    const { upload } = cloudflare.workers.get("nexus")?.versions.find((it) => it.id === "v2") ?? {};
+    return { cloudflare, config: upload.assets.config };
+  };
+
+  test.each([
+    ["両方", { _headers: headers, _redirects: redirects }],
+    ["_headersだけ", { _headers: headers }],
+    ["_redirectsだけ", { _redirects: redirects }],
+    ["どちらもない", {}],
+  ])("配信せず、配信の設定として渡す(%s)", async (_name, expected) => {
+    const added = Object.fromEntries(Object.entries(expected).map(([name, content]) => [`assets/${name}`, content]));
+    const { cloudflare, config } = await updateWith(added);
+    expect(config).toEqual({ ...worker.assets, ...expected });
+    expect(Object.keys(cloudflare.manifest)).toEqual(["/index.html"]);
+    expect(cloudflare.assets.map((it) => it.text)).toEqual(["<html></html>\n"]);
+  });
+
+  test("ディレクトリの中にある同名のファイルは、静的ファイルとして配信する", async () => {
+    const { cloudflare, config } = await updateWith({ "assets/docs/_headers": headers });
+    expect(config).toEqual(worker.assets);
+    expect(Object.keys(cloudflare.manifest)).toEqual(["/index.html", "/docs/_headers"]);
+  });
+});
+
 test("nexusから呼び出せるように、updaterを接続する", async () => {
   const { cloudflare } = await fakeInternet();
   await updateNexus();
   expect(cloudflare.latestVersion("nexus")).toMatchObject({
     tag: "0.2.0",
-    bindings: [{ type: "service", name: "UPDATER", service: "nexus-updater", entrypoint: "Requests" }],
+    bindings: [
+      { type: "kv_namespace", name: "KV", namespace_id: "nexus-kv" },
+      { type: "service", name: "UPDATER", service: "nexus-updater", entrypoint: "Requests" },
+    ],
   });
+});
+
+test("nexusの独自ドメインがあれば、そのURLで動作を確認する", async () => {
+  const { cloudflare, fetch } = await fakeInternet();
+  cloudflare.domains.set("other.example", "other");
+  cloudflare.domains.set("nexus.example", "nexus");
+  expect(await updateNexus()).toMatchObject({ ok: true, version: "0.2.0" });
+  const urls = fetch.mock.calls.map(([input]) => String(input)).filter((it) => it.includes("nexus."));
+  expect(new Set(urls)).toEqual(new Set(["https://nexus.example/", "https://nexus.example/health"]));
+});
+
+test("独自ドメインを調べられなければ、設定されたURLを使う", async () => {
+  const { cloudflare } = await fakeInternet();
+  cloudflare.failAlways("GET /workers/domains");
+  expect(await updateNexus()).toMatchObject({ ok: true, version: "0.2.0" });
 });
 
 test("updaterを接続できなければ、更新は成功とし、警告を記録する", async () => {
@@ -83,23 +140,19 @@ test.each([
   expect(cloudflare.writes).toEqual([]);
 });
 
-/** 1つのファイルだけの、ustar形式の成果物 */
-async function packTar(name: string, { size = 1, count = 1 } = {}) {
-  const header = new Uint8Array(512);
-  header.set(new TextEncoder().encode(name));
-  header.set(new TextEncoder().encode(size.toString(8).padStart(11, "0")), 124);
-  header.set(new TextEncoder().encode("0"), 156);
-  const entries = Array.from({ length: count }, () => [header, new Uint8Array(512)]).flat();
-  const gzip = new Blob(entries).stream().pipeThrough(new CompressionStream("gzip"));
-  return Buffer.from(await new Response(gzip).arrayBuffer()).toString("base64");
-}
-
 test.each([
-  ["ファイルが途中で切れた", ["worker/index.js", { size: 4096 }], /破損しています/],
-  ["ファイルが重複した", ["worker/index.js", { count: 2 }], /ファイル名が正しくありません/],
-  ["親のディレクトリをたどる", ["worker/../index.js", {}], /ファイル名が正しくありません/],
-] as const)("%s成果物は使わない", async (_name, [name, options], message) => {
-  const bundle = await packTar(name, options);
+  ["ファイルが途中で切れた", [{ name: "worker/index.js", content: "a", size: 4096 }], /破損しています/],
+  [
+    "ファイルが重複した",
+    [
+      { name: "worker/index.js", content: "a" },
+      { name: "worker/index.js", content: "a" },
+    ],
+    /ファイル名が正しくありません/,
+  ],
+  ["親のディレクトリをたどる", [{ name: "worker/../index.js", content: "a" }], /ファイル名が正しくありません/],
+])("%s成果物は使わない", async (_name, entries, message) => {
+  const bundle = await packTar(entries);
   const { cloudflare } = await fakeInternet({ bundle });
   expect((await updateNexus())?.error).toMatch(message);
   expect(cloudflare.writes).toEqual([]);

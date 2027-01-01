@@ -22,7 +22,7 @@ describe("新規セットアップ", () => {
 
     expect(cloudflare.settings("nexus")).toMatchObject({ KV: "nexus", DISCORD_BOT_TOKEN: VALUES.DISCORD_BOT_TOKEN });
     const updater = cloudflare.settings("nexus-updater");
-    expect(updater).toMatchObject({ KV: "nexus", UPDATE: "UpdateWorkflow", SELF: "nexus-updater" });
+    expect(updater).toMatchObject({ KV: "nexus", UPDATE: "nexus-updater", SELF: "nexus-updater" });
     expect(JSON.parse(updater.NEXUS)).toMatchObject({ name: "nexus", url: "https://nexus.example" });
     const loader = cloudflare.settings("nexus-updater-loader");
     expect(JSON.parse(loader.UPDATER)).toMatchObject({ name: "nexus-updater", id: "hiyocord-updater" });
@@ -56,6 +56,37 @@ describe("新規セットアップ", () => {
     expect(text).not.toMatch(/client-secret-value|b{60}|oauth-secret|secret-of-/);
     expect(JSON.stringify(cloudflare.settings("nexus-updater"))).not.toMatch(/client-secret-value|b{60}|oauth-secret/);
     expect(login.isActive).toBe(false);
+  });
+
+  test("デプロイが終わった後に、独自ドメインをnexusに割り当てる", async () => {
+    const { cloudflare } = await fakeInternet();
+    const { result } = await setup("install", { ...VALUES, domain: "bot.example.com" });
+    expect(result).toEqual({
+      type: "done",
+      kind: "install",
+      nexusUrl: "https://bot.example.com",
+      fallbackUrl: "https://nexus.example",
+    });
+    expect([...cloudflare.domains]).toEqual([["bot.example.com", "nexus"]]);
+    expect(cloudflare.settings("nexus")).not.toHaveProperty("domain");
+    expect((await setup("install", { ...VALUES, name: "another", domain: "" })).result).toMatchObject({
+      nexusUrl: "https://another.example",
+    });
+    expect(cloudflare.domains.size).toBe(1);
+  });
+
+  test("独自ドメインを割り当てられなくても、デプロイを取り消さない", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.domains.set("bot.example.com", "other");
+    const { result } = await setup("install", { ...VALUES, domain: "bot.example.com" });
+    expect(result).toEqual({
+      type: "done",
+      kind: "install",
+      nexusUrl: "https://nexus.example",
+      domainError: expect.stringContaining("使われています"),
+    });
+    expect(cloudflare.workers.size).toBe(3);
+    expect(cloudflare.domains.get("bot.example.com")).toBe("other");
   });
 
   test("updaterの警告を表示する", async () => {

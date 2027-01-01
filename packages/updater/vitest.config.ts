@@ -22,7 +22,7 @@ export default defineConfig({
           ACCOUNT_ID: "account",
           UPDATE_TOKEN: "token",
           SELF: "nexus-updater",
-          NEXUS: JSON.stringify({ ...source, name: "nexus", url: "https://nexus.example" }),
+          NEXUS: JSON.stringify({ ...source, name: "nexus", url: "https://nexus.someone.workers.dev" }),
           UPDATER: JSON.stringify({ ...source, name: "nexus-updater" }),
           SOURCE: source,
           BUNDLE: packFixture(),

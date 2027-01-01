@@ -43,4 +43,5 @@ updater loaderがupdaterを更新する条件は、updaterがnexusを更新す�
 ## 未実装の機能
 
 - サービスの削除
+- Containersへの対応
 - 問題のあるバージョンの配布を止める停止リスト

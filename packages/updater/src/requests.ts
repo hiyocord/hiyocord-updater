@@ -1,5 +1,6 @@
 /** サービスを追加する依頼。nexusが、KVの「updater:request:<名前>:<一意な値>」に書く */
 import { NonRetryableError } from "cloudflare:workflows";
+import { isHostname } from "hiyocord-shared/hostname";
 import type { InstallRequest, Source, UpdaterEnv } from "hiyocord-shared/types";
 
 const PREFIX = "updater:request:";
@@ -34,7 +35,22 @@ export async function readRequest(env: UpdaterEnv, key: string) {
   if (!request) {
     throw new Error("依頼が見つかりません");
   }
-  return { source: parseSource(request.source), values: request.values ?? {} };
+  const { source, values = {}, domain, version } = request;
+  if (domain !== undefined && !isHostname(domain)) {
+    throw new NonRetryableError("独自ドメインが正しくありません");
+  }
+  return { source: parseSource(source), values, domain, version: parseRequestedVersion(version) };
+}
+
+/** nexusが固定したバージョン。省略時は最新を使う */
+function parseRequestedVersion(version: unknown): string | undefined {
+  if (version === undefined) {
+    return undefined;
+  }
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
+    throw new NonRetryableError("バージョンが正しくありません");
+  }
+  return version;
 }
 
 function parseSource({ id = "", repository = "" }: Partial<Source> = {}): Source {

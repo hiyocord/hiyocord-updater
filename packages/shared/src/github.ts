@@ -10,10 +10,11 @@ const MAX_TEXT_SIZE = 1 * MB;
 const MAX_BUNDLE_SIZE = 20 * MB;
 const MAX_UNPACKED_SIZE = 50 * MB;
 
-type Files = Map<string, Uint8Array<ArrayBuffer>>;
+export type Files = Map<string, Uint8Array<ArrayBuffer>>;
 
-export async function downloadRelease(source: Source): Promise<Release> {
-  const version = await findLatestVersion(source);
+/** @param installed 取得するバージョン。省略すると、最も新しい安定版を取得する */
+export async function downloadRelease(source: Source, installed?: string): Promise<Release> {
+  const version = installed ?? (await findLatestVersion(source));
   const json = await get(assetPath(source, version, "release.json"), MAX_TEXT_SIZE);
   return parseRelease(new TextDecoder().decode(json), source, version);
 }
@@ -25,6 +26,26 @@ export async function downloadFiles(source: Source, release: Release): Promise<F
   }
   const tar = new Blob([bundle]).stream().pipeThrough(new DecompressionStream("gzip"));
   return readTar(await readAll(tar, MAX_UNPACKED_SIZE));
+}
+
+export interface Migration {
+  name: string;
+  sql: string;
+}
+
+/** 成果物の「migrations/<bindingの名前>/」にあるSQLを、適用する順に返す */
+export function listMigrations(files: Files, binding: string): Migration[] {
+  const prefix = `migrations/${binding}/`;
+  return [...files]
+    .filter(([path]) => path.startsWith(prefix))
+    .map(([path, content]) => ({ name: path.slice(prefix.length), sql: new TextDecoder().decode(content) }))
+    .map((migration) => {
+      if (!/^[\w.-]+\.sql$/.test(migration.name)) {
+        throw new NonRetryableError(`SQLのファイル名が正しくありません: ${migration.name}`);
+      }
+      return migration;
+    })
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
 }
 
 /**

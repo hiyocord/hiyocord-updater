@@ -14,7 +14,16 @@ interface ApiResponse<T> {
 export interface WorkerVersion {
   id: string;
   annotations?: { "workers/tag"?: string };
-  bindings: { type: string; name: string; text?: string; service?: string; namespace_id?: string }[];
+  bindings: {
+    type: string;
+    name: string;
+    text?: string;
+    service?: string;
+    namespace_id?: string;
+    database_id?: string;
+    queue_name?: string;
+    workflow_name?: string;
+  }[];
 }
 
 export interface DeployedVersion {

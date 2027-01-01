@@ -37,8 +37,11 @@ app.post("/api/login", async (c) => {
   const body = await c.req.json<{ kind: SetupKind; values: Record<string, string> }>();
   const fields = Object.hasOwn(FORMS, body.kind) ? FORMS[body.kind] : [];
   const values: Record<string, string> = {};
-  for (const { name, label, pattern } of fields) {
+  for (const { name, label, pattern, isOptional } of fields) {
     const value = String(body.values?.[name] ?? "").trim();
+    if (!value && isOptional) {
+      continue;
+    }
     if (!new RegExp(`^(?:${pattern})$`).test(value)) {
       return c.json({ error: `「${label}」の形式が正しくありません` }, 400);
     }
@@ -84,11 +87,11 @@ async function runSetup(
   let result: SetupEvent;
   try {
     token = await exchangeCode(client, code, verifier);
-    const { name = "", ...secrets } = values;
+    const { name = "", domain, ...secrets } = values;
     const account = { ACCOUNT_ID: await findAccountId(token), UPDATE_TOKEN: token };
     const log = (message: string) => send({ type: "progress", message });
     const options = { account, name, log, signal };
-    const setup = kind === "install" ? await install(options, secrets) : await repair(options);
+    const setup = kind === "install" ? await install(options, secrets, domain) : await repair(options);
     result = { type: "done", kind, ...setup };
   } catch (e) {
     result = { type: "failed", message: messageOf(e) };

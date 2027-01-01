@@ -9,6 +9,7 @@ import {
   sleep,
   type WorkerVersion,
 } from "hiyocord-shared/cloudflare";
+import { attachDomain } from "hiyocord-shared/domains";
 import { downloadFiles, downloadRelease } from "hiyocord-shared/github";
 import {
   type Binding,
@@ -43,7 +44,12 @@ const WORKFLOW_INTERVAL_MS = 30_000;
 const TOKENS_PER_PAGE = 50;
 
 /** トークンに必要な権限。名前はCloudflareが変えることがあるので、それぞれ候補を順に探す */
-const UPDATER_PERMISSIONS = [["Workers Admin", "Workers Scripts Write"], ["Workers KV Storage Write"]];
+const UPDATER_PERMISSIONS = [
+  ["Workers Admin", "Workers Scripts Write"],
+  ["Workers KV Storage Write"],
+  ["D1 Write"],
+  ["Workers R2 Storage Write"],
+];
 const LOADER_PERMISSIONS = [["Individual Workers Editor"]];
 
 export interface SetupOptions {
@@ -65,6 +71,10 @@ interface Nexus {
 export interface SetupResult {
   nexusUrl: string;
   warning?: string;
+  /** 独自ドメインを割り当てた場合の、すぐに使えるworkers.devのURL */
+  fallbackUrl?: string;
+  /** 独自ドメインを割り当てられなかった理由 */
+  domainError?: string;
 }
 
 interface Token {
@@ -89,7 +99,12 @@ export async function findAccountId(token: string) {
   return account.id;
 }
 
-export async function install(options: SetupOptions, secrets: Record<string, string>): Promise<SetupResult> {
+/** @param domain nexusに割り当てる独自ドメイン */
+export async function install(
+  options: SetupOptions,
+  secrets: Record<string, string>,
+  domain?: string,
+): Promise<SetupResult> {
   const { account, name, log } = options;
   for (const workerName of [name, updaterName(name), loaderName(name)]) {
     if (await findWorker(account, workerName)) {
@@ -98,6 +113,7 @@ export async function install(options: SetupOptions, secrets: Record<string, str
   }
 
   const setup = new Setup(options);
+  let result: SetupResult;
   try {
     const nexus = await setup.createNexus(secrets);
     log("nexusの設定を作成しました");
@@ -105,11 +121,30 @@ export async function install(options: SetupOptions, secrets: Record<string, str
     await setup.waitUntilReady(nexus.url);
     const { version, warning } = await setup.updateNexus();
     log(`nexus ${version} をデプロイし、動作を確認しました`);
-    return { nexusUrl: nexus.url, warning };
+    result = { nexusUrl: nexus.url, warning };
   } catch (e) {
     await setup.rollback();
     throw e;
   }
+  return domain ? assignDomain(options, domain, result) : result;
+}
+
+/**
+ * 証明書の発行を待たずに動作を確認できるように、デプロイが終わってから割り当てる。updaterは、次の実行から独自ドメインを使う。
+ * 失敗しても、後からCloudflareの画面で割り当てられるため、デプロイは取り消さない
+ */
+async function assignDomain(
+  { account, name, log }: SetupOptions,
+  domain: string,
+  result: SetupResult,
+): Promise<SetupResult> {
+  try {
+    await attachDomain(account, name, domain);
+  } catch (e) {
+    return { ...result, domainError: messageOf(e) };
+  }
+  log(`独自ドメイン ${domain} を割り当てました`);
+  return { ...result, nexusUrl: `https://${domain}`, fallbackUrl: result.nexusUrl };
 }
 
 /** デプロイ済みのnexusに、updaterとupdater loaderを再デプロイする。失敗した場合は再実行できる */
