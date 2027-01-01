@@ -1,5 +1,11 @@
 # hiyocord-updater
 
+## 0.6.0
+
+### Minor Changes
+
+- [#14](https://github.com/hiyocord/hiyocord-updater/pull/14) [`ebd16a7`](https://github.com/hiyocord/hiyocord-updater/commit/ebd16a7fec9003cf57574c1673eeb42b047474f0) Thanks [@kurages](https://github.com/kurages)! - サービスが鍵やトークンなどの値を自分で作り、Secretとして保存できるようにする
+
 ## 0.5.0
 
 ### Minor Changes
