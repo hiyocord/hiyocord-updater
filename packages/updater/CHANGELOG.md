@@ -1,5 +1,11 @@
 # hiyocord-updater
 
+## 0.3.1
+
+### Patch Changes
+
+- [#9](https://github.com/hiyocord/hiyocord-updater/pull/9) [`b032a32`](https://github.com/hiyocord/hiyocord-updater/commit/b032a326d6fa6fc57e8e9720a462c252a8972392) Thanks [@kurages](https://github.com/kurages)! - nexusに後から独自ドメインを付けた場合にも、更新とサービスの追加ができるようにする
+
 ## 0.3.0
 
 ### Minor Changes
