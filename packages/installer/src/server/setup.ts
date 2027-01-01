@@ -1,12 +1,13 @@
 /** 利用者のCloudflareに、nexus、updater、updater loaderを配置する */
 import { randomBytes, randomInt } from "node:crypto";
-import { ApiError, api, getActiveVersion, messageOf, sleep } from "hiyocord-shared/cloudflare";
+import { api, getActiveVersion, messageOf, sleep } from "hiyocord-shared/cloudflare";
 import { downloadFiles, downloadRelease } from "hiyocord-shared/github";
 import {
   type Binding,
   createKeyPair,
   createKv,
   createWorker,
+  deleteIfExists,
   findWorker,
   isPlaceholderReady,
   kvBindings,
@@ -19,11 +20,11 @@ import {
 import { loaderName, loaderSettings, UPDATER, updaterName, updaterSettings } from "hiyocord-shared/settings";
 import type { Account, PublicTarget, UpdateParams, UpdateResult } from "hiyocord-shared/types";
 
-const READY_CHECKS = 6;
-const READY_INTERVAL_MS = 5_000;
-// 無料プランの外部通信の上限(1回のリクエストで50回)に収まるように、間隔をあける
-const WORKFLOW_CHECKS = 10;
-const WORKFLOW_INTERVAL_MS = 20_000;
+// 無料プランの外部通信の上限(1回のリクエストで50回)に、失敗したときの後片付けまで収める
+const READY_CHECKS = 4;
+const READY_INTERVAL_MS = 8_000;
+const WORKFLOW_CHECKS = 6;
+const WORKFLOW_INTERVAL_MS = 30_000;
 const TOKENS_PER_PAGE = 50;
 
 /** トークンに必要な権限。名前はCloudflareが変えることがあるので、それぞれ候補を順に探す */
@@ -254,17 +255,19 @@ class Setup {
   /** 作ったものを、新しい順にすべて消す */
   async rollback() {
     const { account, log } = this.options;
+    let isClean = true;
     for (const path of this.created.reverse()) {
       try {
         // 中断した後でも実行できるように、callを使わない
-        await api(account, "DELETE", `/accounts/${account.ACCOUNT_ID}${path}`);
+        await deleteIfExists(account, `/accounts/${account.ACCOUNT_ID}${path}`);
       } catch (e) {
-        if (!(e instanceof ApiError && e.status === 404)) {
-          log(`消せませんでした。Cloudflareの画面で消してください: ${path} (${messageOf(e)})`);
-        }
+        isClean = false;
+        log(`消せませんでした。Cloudflareの画面で消してください: ${path} (${messageOf(e)})`);
       }
     }
-    log("作りかけのものを片付けました");
+    if (isClean) {
+      log("作りかけのものを片付けました");
+    }
   }
 
   private async deployWorkflow(options: WorkflowOptions) {
@@ -324,9 +327,18 @@ class Setup {
     return api<T>(account, method, `/accounts/${account.ACCOUNT_ID}${path}`, body);
   }
 
+  /** 画面を閉じた後に使える時間は短いので、中断されたらすぐに待つのをやめる */
   private async wait(ms: number) {
-    await sleep(ms);
-    this.options.signal.throwIfAborted();
+    const { signal } = this.options;
+    signal.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      sleep(ms).then(() => {
+        signal.removeEventListener("abort", abort);
+        resolve();
+      });
+    });
   }
 }
 

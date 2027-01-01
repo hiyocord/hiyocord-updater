@@ -81,9 +81,20 @@ export async function uploadWorker(
   });
 }
 
+/** 既になければ何もしない。やり直しても失敗しないようにする */
+export async function deleteIfExists(account: Account, path: string) {
+  try {
+    await api(account, "DELETE", path);
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 404)) {
+      throw e;
+    }
+  }
+}
+
 /** ほかのWorkerからつながれていても削除する */
 export const deleteWorker = (account: Account, id: string) =>
-  api(account, "DELETE", `${workersPath(account)}/${id}?force=true`);
+  deleteIfExists(account, `${workersPath(account)}/${id}?force=true`);
 
 const kvPath = (account: Account) => `/accounts/${account.ACCOUNT_ID}/storage/kv/namespaces`;
 
@@ -92,7 +103,7 @@ export async function createKv(account: Account, title: string) {
   return id;
 }
 
-export const deleteKv = (account: Account, id: string) => api(account, "DELETE", `${kvPath(account)}/${id}`);
+export const deleteKv = (account: Account, id: string) => deleteIfExists(account, `${kvPath(account)}/${id}`);
 
 /** 作った直後のWorkerは、応答するまで時間がかかることがある */
 export async function isPlaceholderReady(url: string) {

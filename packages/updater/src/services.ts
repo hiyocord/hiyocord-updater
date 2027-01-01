@@ -64,11 +64,21 @@ export async function readService(env: UpdaterEnv, nexus: PublicTarget, name: st
   return toTarget(name, worker.url, JSON.parse(source), publicKey);
 }
 
-/** サービスを更新し、新しい版のコマンドや権限をnexusに登録する */
-export const updateService = (env: UpdaterEnv, nexus: PublicTarget, service: ServiceTarget, step: Step) =>
-  update(env, service, step, (release) =>
-    step.do("register", REGISTER, () => registerManifest(nexus, service, release)),
-  );
+/**
+ * サービスを更新し、新しい版のコマンドや権限をnexusに登録する
+ * @param isRequested 定期実行ではなく、利用者が頼んだ
+ */
+export const updateService = (
+  env: UpdaterEnv,
+  nexus: PublicTarget,
+  service: ServiceTarget,
+  step: Step,
+  isRequested = false,
+) =>
+  update(env, service, step, {
+    isRequested,
+    beforePromote: (release) => step.do("register", REGISTER, () => registerManifest(nexus, service, release)),
+  });
 
 /** 仮のWorkerを作り、更新と同じ手順で本体を取り込む */
 export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: string, step: Step) {
@@ -96,7 +106,7 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
     await waitUntilReady(worker.url, step);
 
     const service = toTarget(name, worker.url, source, publicKey);
-    const result = await updateService(env, nexus, service, step);
+    const result = await updateService(env, nexus, service, step, true);
     if (!result.updated) {
       throw new NonRetryableError(result.reason);
     }
@@ -104,6 +114,15 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
     await step.do("bind", RETRY, () => bindServices(env, nexus, [name]));
     return { version: result.version, name, url: worker.url };
   } catch (e) {
+    const discarded = await discard(env, step, workerId, namespaces);
+    const note = discarded ? "作りかけのサービスは削除しました" : `作りかけの${name}が残っています`;
+    throw new NonRetryableError(`${messageOf(e)}(${note})`);
+  }
+}
+
+/** @returns すべて消せたらtrue */
+async function discard(env: UpdaterEnv, step: Step, workerId: string | undefined, namespaces: Record<string, string>) {
+  try {
     await step.do("discard", RETRY, async () => {
       if (workerId) {
         await deleteWorker(env, workerId);
@@ -112,7 +131,9 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
         await deleteKv(env, id);
       }
     });
-    throw new NonRetryableError(`${messageOf(e)}(作りかけのサービスは削除しました)`);
+    return true;
+  } catch {
+    return false;
   }
 }
 

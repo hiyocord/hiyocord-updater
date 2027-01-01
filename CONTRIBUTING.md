@@ -28,12 +28,13 @@ npm test
 
 ## 配布する
 
-`master` にマージすると、GitHub Actionsが次の2つを行います。
+版は[changesets](https://github.com/changesets/changesets)で管理します。
 
-- `packages/updater/package.json` の `version` が新しければ、updaterとupdater loaderをGitHub Releasesで配る
-- installerを配置する
+1. 利用者に届けたい変更のPRに、`npx changeset` で作ったファイルを含める。`packages/shared/` か `packages/loader/` だけを変えた場合も、updaterの版は自動で上がる
+2. `master` にマージすると、版を上げるPR(Version Packages)が作られる
+3. そのPRをマージすると、`hiyocord-updater@<版>` のReleaseで、updaterとupdater loaderが配られる
 
-**updaterやupdater loader(`packages/shared/` を含む)を変えたら、`version` を上げます。** 上げなければ、利用者には届きません。
+installerは、`master` にマージするたびに配置されます。
 
 リポジトリのSettings > Releasesで、immutable releasesを有効にしておきます。
 

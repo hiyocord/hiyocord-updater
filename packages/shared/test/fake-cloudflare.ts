@@ -36,6 +36,16 @@ export class FakeCloudflare {
   readonly writes: string[] = [];
   /** Workflowの実行の結果。1回の確認ごとに1つ進み、最後のものは残る */
   instances: object[] = [];
+  /** 呼び出しの先頭と、失敗させる残りの回数 */
+  private readonly failures = new Map<string, number>();
+
+  failOnce(call: string) {
+    this.failures.set(call, 1);
+  }
+
+  failAlways(call: string) {
+    this.failures.set(call, Number.POSITIVE_INFINITY);
+  }
 
   addWorker(name: string, tag?: string, bindings: Binding[] = []) {
     const worker: FakeWorker = { tags: [], versions: [], deployments: [] };
@@ -86,6 +96,12 @@ export class FakeCloudflare {
       this.writes.push(`${request.method} ${path}`);
     }
 
+    for (const [call, remaining] of this.failures) {
+      if (remaining > 0 && `${request.method} ${path}`.startsWith(call)) {
+        this.failures.set(call, remaining - 1);
+        return Response.json({ success: false, errors: [] }, { status: 500 });
+      }
+    }
     const result = await this.handle(request.method, path, body);
     if (result === NOT_FOUND) {
       return Response.json({ success: false, errors: [] }, { status: 404 });

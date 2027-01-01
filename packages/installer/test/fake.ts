@@ -1,5 +1,6 @@
 import { createExecutionContext } from "cloudflare:test";
 import { env as workerEnv } from "cloudflare:workers";
+import * as cloudflareApi from "hiyocord-shared/cloudflare";
 import { UPDATER } from "hiyocord-shared/settings";
 import { vi } from "vitest";
 import { FakeCloudflare } from "../../shared/test/fake-cloudflare.ts";
@@ -12,7 +13,16 @@ const env = workerEnv as unknown as { OAUTH_CLIENT_ID: string; BUNDLE: string };
 export const ORIGIN = "https://installer.example";
 
 /** installerから外への通信を、すべて代わりのものにつなぐ */
-export async function fakeInternet({ accounts = ["account"] } = {}) {
+interface Options {
+  accounts?: string[];
+  /** 何回目の確認で、nexusのURLが応答するか */
+  readyAfter?: number;
+  /** 待つ処理を終わらせない */
+  isWaitingForever?: boolean;
+}
+
+export async function fakeInternet({ accounts = ["account"], readyAfter = 1, isWaitingForever }: Options = {}) {
+  let readyChecks = 0;
   const cloudflare = new FakeCloudflare();
   cloudflare.instances = [{ status: "complete", output: { updated: true, version: "0.4.1" } }];
   const github = await createFakeGitHub(UPDATER, { bundle: env.BUNDLE });
@@ -23,7 +33,7 @@ export async function fakeInternet({ accounts = ["account"] } = {}) {
     return Response.json({ access_token: "oauth-secret" });
   };
 
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     switch (url.hostname) {
@@ -37,12 +47,14 @@ export async function fakeInternet({ accounts = ["account"] } = {}) {
         }
         return cloudflare.fetch(request);
       default:
-        return new Response("installing");
+        readyChecks++;
+        return new Response(readyChecks >= readyAfter ? "installing" : "not found");
     }
   });
-  // 待つ時間をなくす
-  vi.spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void) => queueMicrotask(callback)) as never);
-  return { cloudflare, login };
+  vi.spyOn(cloudflareApi, "sleep").mockImplementation(() =>
+    isWaitingForever ? new Promise(() => {}) : Promise.resolve(),
+  );
+  return { cloudflare, login, fetch };
 }
 
 interface PostOptions {

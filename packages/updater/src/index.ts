@@ -1,5 +1,6 @@
 /** nexusとサービスを更新し、サービスを追加するWorkflow */
 import { WorkerEntrypoint, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
+import { messageOf } from "hiyocord-shared/cloudflare";
 import type { PublicTarget, UpdateParams, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY, recorded } from "hiyocord-shared/update";
 import { bindServices, findServices } from "./nexus.ts";
@@ -81,8 +82,15 @@ async function start(env: UpdaterEnv, params: UpdateParams, id?: string) {
 async function startInstalls(env: UpdaterEnv, requests: InstallRequestKey[]) {
   const started: Record<string, string | null> = {};
   for (const { key, name, id } of requests) {
-    // 同じIDの実行は作れないので、同じ依頼を二重に始めることはない
-    started[name] = await start(env, { type: "install", name, key }, id).catch(() => null);
+    try {
+      started[name] = await start(env, { type: "install", name, key }, id);
+    } catch (e) {
+      // 同じIDの実行は作れないので、同じ依頼を二重に始めることはない
+      if (!messageOf(e).includes("already_exists")) {
+        throw e;
+      }
+      started[name] = null;
+    }
   }
   return started;
 }

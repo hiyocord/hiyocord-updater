@@ -26,17 +26,22 @@ interface Assets {
   index: string;
 }
 
+interface UpdateOptions {
+  isRequested?: boolean;
+  /** 切り替える直前の処理。失敗したら前の版に戻す */
+  beforePromote?: (release: Release) => Promise<void>;
+}
+
 /**
  * 無料プランのCPU時間の上限はステップごとなので、重い処理を別々のステップに分ける
- * @param beforePromote 切り替える直前の処理。失敗したら前の版に戻す
  */
 export async function update(
   env: UpdaterEnv,
   target: PublicTarget,
   step: Step,
-  beforePromote?: (release: Release) => Promise<void>,
+  { isRequested, beforePromote }: UpdateOptions = {},
 ): Promise<UpdateResult> {
-  const found = await step.do("check", RETRY, () => findUpdate(env, target));
+  const found = await step.do("check", RETRY, () => findUpdate(env, target, { isRequested }));
   if (found.skipped !== undefined) {
     return { updated: false, version: found.installed, reason: found.skipped };
   }

@@ -113,6 +113,22 @@ test("必要な入力が足りなければ、何も作らない", async () => {
   expect(cloudflare.writes).toEqual([]);
 });
 
+test.each([{ paused: true }, { delay_hours: 20 }])(
+  "自動更新の設定が%oでも、頼まれたサービスは追加する",
+  async (settings) => {
+    await fakeInternet();
+    await env.KV.put("updater:settings", JSON.stringify(settings));
+    expect(await installService()).toMatchObject({ ok: true, version: "0.2.0" });
+  },
+);
+
+test("削除の途中で失敗しても、やり直してすべて消し、元の理由を残す", async () => {
+  const { cloudflare } = await fakeInternet({ health: () => new Response(null, { status: 503 }) });
+  cloudflare.failOnce("DELETE /storage/kv/");
+  expect((await installService())?.error).toMatch(/503.*作りかけのサービスは削除しました/);
+  expect(cloudflare.namespaces.size).toBe(0);
+});
+
 test("同じ名前のWorkerがあれば、何も作らない", async () => {
   const { cloudflare } = await fakeInternet();
   cloudflare.addWorker(SERVICE);

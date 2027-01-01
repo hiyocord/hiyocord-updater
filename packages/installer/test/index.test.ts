@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { fakeInternet, login, post, setup } from "./fake.ts";
 
 const VALUES = {
@@ -84,6 +84,37 @@ describe("配置する", () => {
     };
     await setup("install", VALUES, controller.signal);
     expect(cloudflare.workers.size + cloudflare.namespaces.size).toBe(0);
+    expect(login.isActive).toBe(false);
+  });
+
+  test("nexusの更新を待っている間に画面を閉じても、すぐに片付ける", async () => {
+    const { cloudflare, login } = await fakeInternet({ isWaitingForever: true });
+    const controller = new AbortController();
+    const running = setup("install", VALUES, controller.signal);
+    await vi.waitFor(() => expect(cloudflare.writes).toContain("POST /workflows/nexus-updater/instances"));
+    controller.abort();
+    await running;
+    expect(cloudflare.workers.size + cloudflare.namespaces.size).toBe(0);
+    expect(login.isActive).toBe(false);
+  });
+
+  test("消せなかったものがあれば、片付いたことにしない", async () => {
+    const { cloudflare } = await fakeInternet();
+    cloudflare.instances = [{ status: "errored", error: { message: "失敗" } }];
+    cloudflare.failAlways("DELETE /tokens/");
+    const { text } = await setup("install", VALUES);
+    expect(text).toContain("消せませんでした");
+    expect(text).not.toContain("片付けました");
+  });
+
+  test("時間内に終わらなくても、外部通信の回数は無料プランの上限に収まる", async () => {
+    const { cloudflare, fetch, login } = await fakeInternet({ readyAfter: 4 });
+    cloudflare.instances = [{ status: "running" }];
+    const { result } = await setup("install", VALUES);
+    expect(result).toMatchObject({ message: expect.stringContaining("時間内に終わりませんでした") });
+    // release.jsonとbundle.tar.gzは、GitHubが1回ずつ転送する
+    const redirects = 2;
+    expect(fetch.mock.calls.length + redirects).toBeLessThanOrEqual(50);
     expect(login.isActive).toBe(false);
   });
 
