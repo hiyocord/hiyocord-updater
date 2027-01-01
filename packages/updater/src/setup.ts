@@ -21,10 +21,23 @@ interface SetupParams {
   names: string[];
 }
 
-/** Setupで作る必要がある値。現在のバージョンにある値は引き継ぐ */
-export function findMissingSecrets({ worker }: Release, current: WorkerVersion["bindings"]) {
-  const existing = new Set(current.map((it) => it.name));
-  return worker.bindings.filter((it) => it.type === "secret_text" && !existing.has(it.name)).map((it) => it.name);
+/** health_pathが足りないと応答した値を、Setupで作れるか確認する */
+export function checkMissing({ worker, inputs = [] }: Release, current: WorkerVersion["bindings"], missing: string[]) {
+  // 設定済みの値を作り直すと、発行済みのトークンなどが使えなくなる
+  const existing = missing.filter((name) => current.some((it) => it.name === name));
+  if (existing.length > 0) {
+    throw new NonRetryableError(`設定済みの値が足りないと応答しました: ${existing.join("、")}`);
+  }
+  const labels = inputs.filter((it) => missing.includes(it.name)).map((it) => it.label ?? it.name);
+  if (labels.length > 0) {
+    throw new NonRetryableError(`入力が足りません: ${labels.join("、")}`);
+  }
+  const unknown = missing.filter(
+    (name) => !worker.bindings.some((it) => it.type === "secret_text" && it.name === name),
+  );
+  if (unknown.length > 0) {
+    throw new NonRetryableError(`release.jsonにない値が足りないと応答しました: ${unknown.join("、")}`);
+  }
 }
 
 /** 一時的なWorkerが、service bindingで呼び出す */

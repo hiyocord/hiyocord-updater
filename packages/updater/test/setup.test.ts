@@ -21,6 +21,22 @@ const respond = (version_id: string, names: string[]) =>
 
 type Cloudflare = Awaited<ReturnType<typeof fakeInternet>>["cloudflare"];
 
+/** 値が足りなければ、その名前を返すサービス */
+async function fakeService(options: Parameters<typeof fakeInternet>[0]) {
+  const names = ["JWT_KEY", "WEBHOOK_TOKEN"];
+  const internet = await fakeInternet({
+    release,
+    health: (version_id, worker) => {
+      const { bindings = [] } =
+        internet.cloudflare.workers.get(worker)?.versions.find((it) => it.id === version_id) ?? {};
+      const missing = names.filter((name) => !bindings.some((it) => it.name === name));
+      return Response.json({ version_id, missing }, { status: missing.length > 0 ? 503 : 200 });
+    },
+    ...options,
+  });
+  return internet;
+}
+
 const addService = (cloudflare: Cloudflare, bindings: object[]) => {
   cloudflare.addWorker(SERVICE, "0.1.0", [
     { type: "plain_text", name: "HIYOCORD_SOURCE", text: JSON.stringify(env.SOURCE) },
@@ -42,7 +58,7 @@ const findLeftovers = (cloudflare: Cloudflare) =>
 beforeEach(clearKv);
 
 test("サービスが作った値を、Secretに保存してから切り替える", async () => {
-  const { cloudflare } = await fakeInternet({ release, setup: respond });
+  const { cloudflare } = await fakeService({ setup: respond });
   const result = await installService();
   expect(result).toMatchObject({ ok: true });
   expect(JSON.stringify(result)).not.toContain("secret-");
@@ -61,7 +77,7 @@ test("サービスが作った値を、Secretに保存してから切り替え�
 });
 
 test("一時的なWorkerは公開せず、終わったら削除する", async () => {
-  const { cloudflare, fetch } = await fakeInternet({ release, setup: respond });
+  const { cloudflare, fetch } = await fakeService({ setup: respond });
   await installService();
   const requests = fetch.mock.calls.map(([input, init]) => new Request(input, init));
   const created = requests.filter((it) => it.method === "POST" && it.url.endsWith("/workers/workers"));
@@ -78,8 +94,7 @@ test("一時的なWorkerは公開せず、終わったら削除する", async ()
 
 test("更新では、現在のバージョンにない値だけを作る", async () => {
   const requested: string[][] = [];
-  const { cloudflare } = await fakeInternet({
-    release,
+  const { cloudflare } = await fakeService({
     setup: (version, names) => {
       requested.push(names);
       return respond(version, names);
@@ -92,7 +107,7 @@ test("更新では、現在のバージョンにない値だけを作る", async
 });
 
 test("必要な値がすべてあれば、Setupを呼び出さない", async () => {
-  const { cloudflare } = await fakeInternet({ release });
+  const { cloudflare } = await fakeService({});
   addService(cloudflare, [
     { type: "secret_text", name: "JWT_KEY", text: "current" },
     { type: "secret_text", name: "WEBHOOK_TOKEN", text: "current" },
@@ -116,7 +131,7 @@ test.each([
     /正しくありません: JWT_KEY/,
   ],
 ])("%sなら、前のバージョンに戻す", async (_, setup, message) => {
-  const { cloudflare } = await fakeInternet({ release, setup });
+  const { cloudflare } = await fakeService({ setup });
   addService(cloudflare, []);
   const result = await updateService();
   expect(result?.error).toMatch(message);
@@ -127,7 +142,7 @@ test.each([
 });
 
 test("一時的なWorkerを削除できなければ、更新は成功とし、警告を記録する", async () => {
-  const { cloudflare } = await fakeInternet({ release, setup: respond });
+  const { cloudflare } = await fakeService({ setup: respond });
   addService(cloudflare, []);
   cloudflare.failAlways("DELETE /workflows/");
   expect(await updateService()).toMatchObject({
@@ -135,4 +150,29 @@ test("一時的なWorkerを削除できなければ、更新は成功とし、�
     version: "0.2.0",
     warning: "セットアップに使った一時的なWorkerを削除できませんでした",
   });
+});
+
+test.each([
+  ["設定済みの値", ["KV"], /設定済みの値が足りないと応答しました: KV/],
+  ["利用者が入力する値", ["NEW_KEY"], /入力が足りません: 新しいAPIキー/],
+  ["release.jsonにない値", ["UNKNOWN"], /release.jsonにない値が足りないと応答しました: UNKNOWN/],
+])("%sが足りなければ、Setupを呼び出さずに前のバージョンに戻す", async (_, missing, message) => {
+  const { cloudflare } = await fakeService({
+    release: { ...release, inputs: [{ name: "NEW_KEY", label: "新しいAPIキー" }] },
+    health: (version_id) => Response.json({ version_id, missing }, { status: 503 }),
+  });
+  addService(cloudflare, []);
+  expect((await updateService())?.error).toMatch(message);
+  expect(cloudflare.workers.get(SERVICE)?.deployments[0]).toEqual([{ version_id: "v1", percentage: 100 }]);
+  expect(cloudflare.writes.some((it) => it.includes("/workflows/"))).toBe(false);
+});
+
+test("値を設定しても足りないままなら、前のバージョンに戻す", async () => {
+  const { cloudflare } = await fakeService({
+    setup: respond,
+    health: (version_id) => Response.json({ version_id, missing: ["JWT_KEY"] }, { status: 503 }),
+  });
+  addService(cloudflare, []);
+  expect((await updateService())?.error).toMatch(/まだ足りないと応答しました: JWT_KEY/);
+  expect(cloudflare.workers.get(SERVICE)?.deployments[0]).toEqual([{ version_id: "v1", percentage: 100 }]);
 });

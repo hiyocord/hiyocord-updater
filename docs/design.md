@@ -36,8 +36,8 @@ updaterのトークンは、アカウント内のすべてのWorker、KV、D1、
 | `code` | Workerのコードをアップロードする。KVなどの設定とSecretは、現在のバージョンから引き継ぐ |
 | `migrate-*` | D1のテーブルを更新する |
 | `stage` | 新しいバージョンを**0%でデプロイ**する。この時点では、利用者のリクエストには前のバージョンが応答する |
-| `setup-*`、`stage-setup` | サービスが作る値が足りない場合だけ、[サービスのセットアップ処理](#サービスが作る値)を呼び出す。作られた値をSecretに加えたバージョンを、0%でデプロイし直す |
-| `health` | [Version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/)で新しいバージョンにだけリクエストを送り、`health_path` が200と自分のバージョンのIDを返すことを確認する |
+| `health` | [Version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/)で新しいバージョンにだけリクエストを送り、`health_path` が200と自分のバージョンのIDを返すことを確認する。足りない値の名前(`missing`)が返された場合は、次の `setup-*` に進む |
+| `setup-*`、`stage-setup`、`health-setup` | 値が足りない場合だけ、[サービスのセットアップ処理](#サービスが作る値)を呼び出す。作られた値をSecretに加えたバージョンを0%でデプロイし直し、もう一度動作を確認する |
 | `promote` | 新しいバージョンに完全に切り替える(100%) |
 | `triggers` | Workflow、Queueの受信、定期実行を登録する |
 | `register` | サービスの場合は、新しいコマンドや権限をnexusに登録する |
@@ -122,6 +122,14 @@ Workerの定期実行は `worker.crons` に書きます。無料プランでは�
 { "type": "secret_text", "name": "JWT_KEY" }
 ```
 
+`health_path` では、値が足りなければ、その名前を `missing` に入れて503を返します。
+
+```json
+{ "version_id": "...", "missing": ["JWT_KEY"] }
+```
+
+updaterは、0%でデプロイした新しいバージョンの `health_path` を呼び出します。`missing` があれば、`Setup` で値を作ってSecretに保存し、もう一度 `health_path` を確認してから100%に切り替えます。
+
 サービスは、`Setup` という名前付きエントリーポイントをexportし、要求された値を作って返します。`version_id` には、`health_path` と同じく自分のバージョンのIDを指定します。
 
 ```ts
@@ -134,11 +142,11 @@ export class Setup extends WorkerEntrypoint<Env> {
 }
 ```
 
-- 呼び出すのは、現在のバージョンにない値があるときだけです。既にある値は、更新しても引き継がれます。
+- 呼び出すのは、`health_path` が `missing` を返したときだけです。既にある値は更新しても引き継がれ、作り直すことはできません。
 - 利用者が入力した値や、D1などのリソースを使えます。呼び出す前に、D1のテーブルも更新します。
 - **失敗すると再試行するので、何度呼び出されても問題ないように実装してください。** 外部のサービスに登録したものなどは、更新に失敗しても元に戻りません。
 - 要求した値が足りない場合、空の場合、要求していない値が含まれる場合は、前のバージョンに戻します。
-- エラーのメッセージは結果に記録されるので、値を含めないでください。`health_path` では、保存された値を使えることも確認してください。
+- エラーのメッセージは結果に記録されるので、値を含めないでください。`health_path` は公開されるので、`missing` には名前だけを入れてください。
 
 `Setup` に公開URLはありません。updaterは、公開URLのない一時的なWorker([setup-runner.js](../packages/updater/src/setup-runner.js))を作成し、service bindingで `Setup` を呼び出します。一時的なWorkerは、受け取った値をservice bindingでupdaterに渡し、updaterがSecretに保存します。値は、Workflowsのステップの結果、KV、ログには残しません。処理が終わると、一時的なWorkerは削除します。
 

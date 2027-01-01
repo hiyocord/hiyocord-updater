@@ -23,7 +23,7 @@ export interface Options {
   /** デプロイ済みのnexusとupdaterのバージョン */
   installed?: string;
   /** 新しいバージョンの動作確認への応答 */
-  health?: (version: string) => Response;
+  health?: (version: string, worker: string) => Response;
   /** サービスのSetupの応答 */
   setup?: (version: string, names: string[]) => Response;
 }
@@ -71,7 +71,9 @@ export async function fakeInternet(options: Options = {}) {
     const override = request.headers.get("Cloudflare-Workers-Version-Overrides");
     const version = /"(.+)"/.exec(override ?? "")?.[1];
     if (version) {
-      return pathname === "/" ? new Response("<html></html>\n") : health(version);
+      return pathname === "/"
+        ? new Response("<html></html>\n")
+        : health(version, /^(.+)=/.exec(override ?? "")?.[1] ?? "");
     }
     const registered = /^\/api\/manifests\/(.+)\/register$/.exec(pathname)?.[1];
     if (registered) {
