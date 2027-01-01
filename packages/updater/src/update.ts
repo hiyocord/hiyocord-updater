@@ -20,6 +20,7 @@ import type {
 } from "hiyocord-shared/types";
 import { deploy, type Found, findUpdate, RETRY, uploadVersion } from "hiyocord-shared/update";
 import { createResources, deleteResources, migrate, registerTriggers } from "./resources.ts";
+import { findMissingSecrets, setUp } from "./setup.ts";
 
 const MAX_HEALTH_CHECKS = 5;
 
@@ -91,14 +92,24 @@ export async function update(
   }
   const { bindings } = await step.do("current", RETRY, () => getVersion(env, target.name, current));
   const created: ResourceBinding[] = [];
+  let warning: string | undefined;
   try {
     await createResources(env, target.name, release, bindings, step, (it) => created.push(it));
-    const version = await step.do("code", RETRY, () =>
+    let version = await step.do("code", RETRY, () =>
       uploadVersion(env, target, release, { assetsToken: assets?.token, created }),
     );
     await migrateDatabases(env, target, release, [...bindings, ...created], step);
     // 0%でデプロイすると、利用者には前のバージョンが応答したまま、新しいバージョンだけを指定して呼び出せる
     await step.do("stage", RETRY, () => deploy(env, target, { [current]: 100, [version]: 0 }));
+    const secrets = findMissingSecrets(release, bindings);
+    if (secrets.length > 0) {
+      const result = await setUp(env, target, release, version, secrets, step);
+      version = result.version;
+      if (!result.isClean) {
+        warning = "セットアップに使った一時的なWorkerを削除できませんでした";
+      }
+      await step.do("stage-setup", RETRY, () => deploy(env, target, { [current]: 100, [version]: 0 }));
+    }
     await waitUntilHealthy(step, { url: target.url, name: target.name, path: release.health_path, version, assets });
     await step.do("promote", RETRY, () => deploy(env, target, { [version]: 100 }));
     await step.do("triggers", RETRY, async () =>
@@ -115,7 +126,7 @@ export async function update(
     }
     throw new NonRetryableError(`${messageOf(e)}(${notes.join("。")})`);
   }
-  return { updated: true, version: release.version };
+  return { updated: true, version: release.version, ...(warning && { warning }) };
 }
 
 /** 切り替える前に行うので、前のバージョンも動き続けるSQLに限る。失敗しても元に戻せない */

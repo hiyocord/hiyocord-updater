@@ -18,7 +18,7 @@ const accountPath = ({ ACCOUNT_ID }: Account) => `/accounts/${ACCOUNT_ID}`;
 const d1Path = (account: Account) => `${accountPath(account)}/d1/database`;
 const queuesPath = (account: Account) => `${accountPath(account)}/queues`;
 const bucketsPath = (account: Account) => `${accountPath(account)}/r2/buckets`;
-const workflowPath = (account: Account, name = "") => `${accountPath(account)}/workflows/${name}`;
+export const workflowPath = (account: Account, name = "") => `${accountPath(account)}/workflows/${name}`;
 
 const RESOURCES: Record<string, Resource> = {
   kv_namespace: {
@@ -66,7 +66,7 @@ const RESOURCES: Record<string, Resource> = {
 };
 
 /** 既存のリソースと重複しないように、末尾に一意な値を付ける */
-const uniqueName = (name: string) => `${name}-${crypto.randomUUID().slice(0, 8)}`;
+export const uniqueName = (name: string) => `${name}-${crypto.randomUUID().slice(0, 8)}`;
 
 /**
  * 現在のバージョンにないリソースを作成する
@@ -81,7 +81,10 @@ export async function createResources(
   onCreate: (binding: ResourceBinding) => void,
 ) {
   const existing = new Set(current.map((it) => it.name));
-  const missing = bindings.filter((it) => !existing.has(it.name) && !BUILTIN_BINDINGS.has(it.type));
+  // secret_textの値は、デプロイした後にサービスが作る
+  const missing = bindings.filter(
+    (it) => !existing.has(it.name) && !BUILTIN_BINDINGS.has(it.type) && it.type !== "secret_text",
+  );
   for (const binding of missing) {
     const { type, name } = binding;
     if (type === "durable_object_namespace") {
@@ -108,8 +111,8 @@ export async function deleteResources(account: Account, bindings: ResourceBindin
   }
 }
 
-/** QueueやR2の名前に使える文字に合わせる */
-function toResourceName(worker: string, binding: string) {
+/** WorkerやQueue、R2の名前に使える文字に合わせる */
+export function toResourceName(worker: string, binding: string) {
   const name = `${worker}-${binding}`.toLowerCase().replaceAll("_", "-").replace(/-+$/, "");
   if (name.length + 9 > MAX_NAME) {
     throw new NonRetryableError(`リソースの名前が長すぎます: ${name}`);

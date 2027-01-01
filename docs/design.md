@@ -36,6 +36,7 @@ nexusのWorkerを変更する処理(nexusの更新と、サービスの追加)�
 | `code` | Workerのコードをアップロードする。KVなどの設定とSecretは、現在のバージョンから引き継ぐ |
 | `migrate-*` | D1のテーブルを更新する |
 | `stage` | 新しいバージョンを**0%でデプロイ**する。この時点では、利用者のリクエストには前のバージョンが応答する |
+| `setup-*`、`stage-setup` | サービスが作る値が足りない場合だけ、[サービスのセットアップ処理](#サービスが作る値)を呼び出す。作られた値をSecretに加えたバージョンを、0%でデプロイし直す |
 | `health` | [Version overrides](https://developers.cloudflare.com/workers/versions-and-deployments/version-overrides/)で新しいバージョンにだけリクエストを送り、`health_path` が200と自分のバージョンのIDを返すことを確認する |
 | `promote` | 新しいバージョンに完全に切り替える(100%) |
 | `triggers` | Workflow、Queueの受信、定期実行を登録する |
@@ -89,6 +90,7 @@ nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き込�
 | `r2_bucket` | R2のバケット | 利用者が先に、CloudflareでR2を有効にする必要がある |
 | `workflow` | Workflow | `class_name` が必要。定期実行は `schedules` に書く |
 | `durable_object_namespace` | Durable Object | `class_name` と、`worker.exports` での宣言が必要。サービスの追加時にだけ作成できる |
+| `secret_text` | サービスが作る値 | [サービスが作る値](#サービスが作る値)を参照 |
 | `version_metadata`、`ai`、`browser`、`images` | なし | |
 
 Workerの定期実行は `worker.crons` に書きます。無料プランでは、アカウント全体で5個までです。
@@ -108,6 +110,36 @@ Workerの定期実行は `worker.crons` に書きます。無料プランでは�
 - D1のテーブルは、新しいバージョンに切り替える前に更新します。**前のバージョンも動作し続けるSQLだけを使ってください。** 更新に失敗しても、テーブルは元に戻りません。
 - SQLは1ファイルずつ実行し、適用済みのファイル名をD1の `d1_migrations` に記録します。公開したファイルは変更せず、新しいファイルを追加してください。
 - bindingを減らしても、作成済みのリソースは削除しません。
+
+## サービスが作る値
+
+鍵やトークンなど、サービスが自分で作る値をSecretとして保存できます。作り方はサービスが決めるので、値の種類は問いません。利用者に入力してもらう値には `inputs` を使います。
+
+`release.json` の `worker.bindings` に、値の名前を書きます。
+
+```json
+{ "type": "secret_text", "name": "JWT_KEY" }
+```
+
+サービスは、`Setup` という名前付きエントリーポイントをexportし、要求された値を作って返します。`version_id` には、`health_path` と同じく自分のバージョンのIDを指定します。
+
+```ts
+export class Setup extends WorkerEntrypoint<Env> {
+  override async fetch(request: Request) {
+    const { names } = await request.json<{ names: string[] }>();
+    const values = await createValues(names, this.env);
+    return Response.json({ version_id: this.env.CF_VERSION_METADATA.id, values });
+  }
+}
+```
+
+- 呼び出すのは、現在のバージョンにない値があるときだけです。既にある値は、更新しても引き継がれます。
+- 利用者が入力した値や、D1などのリソースを使えます。呼び出す前に、D1のテーブルも更新します。
+- **失敗すると再試行するので、何度呼び出されても問題ないように実装してください。** 外部のサービスに登録したものなどは、更新に失敗しても元に戻りません。
+- 要求した値が足りない場合、空の場合、要求していない値が含まれる場合は、前のバージョンに戻します。
+- エラーのメッセージは結果に記録されるので、値を含めないでください。`health_path` では、保存された値を使えることも確認してください。
+
+`Setup` に公開URLはありません。updaterは、公開URLのない一時的なWorker([setup-runner.js](../packages/updater/src/setup-runner.js))を作成し、service bindingで `Setup` を呼び出します。一時的なWorkerは、受け取った値をservice bindingでupdaterに渡し、updaterがSecretに保存します。値は、Workflowsのステップの結果、KV、ログには残しません。処理が終わると、一時的なWorkerは削除します。
 
 ## 成果物
 

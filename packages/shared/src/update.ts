@@ -111,10 +111,13 @@ export async function uploadVersion(
     compatibility_flags: worker.compatibility_flags,
     // KVのIDなど、利用者ごとに違う値は現在のバージョンから引き継ぐ
     bindings: [
-      ...worker.bindings.map(
-        ({ type, name }) =>
-          created.find((it) => it.name === name) ?? { type: BUILTIN_BINDINGS.has(type) ? type : "inherit", name },
-      ),
+      // secret_textは、keep_bindingsで引き継ぐ
+      ...worker.bindings
+        .filter((it) => it.type !== "secret_text")
+        .map(
+          ({ type, name }) =>
+            created.find((it) => it.name === name) ?? { type: BUILTIN_BINDINGS.has(type) ? type : "inherit", name },
+        ),
       ...(target.inherit ?? []).map((name) => ({ type: "inherit", name })),
     ],
     keep_bindings: ["secret_text", "secret_key", "service"],
