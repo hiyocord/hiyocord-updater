@@ -1,7 +1,8 @@
 /** サービスを追加し、更新する */
 import type { WorkflowStepConfig } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
-import { getActiveVersion, getVersion, messageOf } from "hiyocord-shared/cloudflare";
+import { ApiError, getActiveVersion, getVersion, messageOf } from "hiyocord-shared/cloudflare";
+import { attachDomain } from "hiyocord-shared/domains";
 import { downloadRelease } from "hiyocord-shared/github";
 import {
   createKeyPair,
@@ -15,7 +16,7 @@ import {
   uploadWorker,
 } from "hiyocord-shared/provision";
 import type { Permission, PublicTarget, Release, ServiceTarget, Source, Step, UpdaterEnv } from "hiyocord-shared/types";
-import { RETRY } from "hiyocord-shared/update";
+import { RETRY, stepErrorOf } from "hiyocord-shared/update";
 import { checkReserved, findMissing, isEditable, RESERVED, toLabels } from "./inputs.ts";
 import type { Versions } from "./log.ts";
 import {
@@ -114,7 +115,7 @@ export const updateService = (
 
 /** 仮のWorkerを作成し、更新と同じ手順で本体をデプロイする */
 export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: string, step: Step) {
-  const { source, name, release } = await step.do("request", WAIT_FOR_KV, () => checkRequest(env, nexus, key));
+  const { source, name, release, domain } = await step.do("request", WAIT_FOR_KV, () => checkRequest(env, nexus, key));
   await step.do("available", RETRY, async () => {
     if (await findWorker(env, name)) {
       throw new NonRetryableError(`「${name}」というWorkerが既にあります`);
@@ -125,6 +126,7 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
   let workerId: string | undefined;
   // 応答を受信できなかった場合も、nexusには登録されている可能性がある
   let mayBeRegistered = false;
+  let installed: { version: string; name: string; url: string };
   try {
     const worker = await step.do("create", RETRY, () =>
       createWorker(env, name, { isPublic: true, tags: [serviceTag(nexus)] }),
@@ -148,7 +150,7 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
     }
     // nexusに接続したサービスが、以後の自動更新の対象になる
     await step.do("bind", RETRY, () => bindServices(env, nexus, [name]));
-    return { version: result.version, name, url: worker.url };
+    installed = { version: result.version, name, url: worker.url };
   } catch (e) {
     const notes: string[] = [];
     const discarded = await succeeds(step, "discard", RETRY, async () => {
@@ -167,6 +169,24 @@ export async function installService(env: UpdaterEnv, nexus: PublicTarget, key: 
     }
     throw new NonRetryableError(`${messageOf(e)}(${notes.join("。")})`);
   }
+  return domain ? { ...installed, ...(await assignDomain(env, name, domain, step)) } : installed;
+}
+
+/** サービスは独自ドメインがなくても動作するため、割り当てに失敗しても追加を取り消さない */
+async function assignDomain(env: UpdaterEnv, name: string, domain: string, step: Step) {
+  try {
+    await step.do("domain", RETRY, async () => {
+      try {
+        await attachDomain(env, name, domain);
+      } catch (e) {
+        // ドメインの指定の誤りは、再試行しても解決しない
+        throw e instanceof ApiError && e.status < 500 ? new NonRetryableError(e.message) : e;
+      }
+    });
+    return { domain };
+  } catch (e) {
+    return { warning: `独自ドメインを割り当てられませんでした: ${stepErrorOf(e)}` };
+  }
 }
 
 async function succeeds(step: Step, name: string, config: WorkflowStepConfig, callback: () => Promise<void>) {
@@ -180,7 +200,7 @@ async function succeeds(step: Step, name: string, config: WorkflowStepConfig, ca
 
 /** ステップの結果はWorkflowsに保存されるので、利用者が入力した値は返さない */
 async function checkRequest(env: UpdaterEnv, nexus: PublicTarget, key: string) {
-  const { source, values } = await readRequest(env, key);
+  const { source, values, domain } = await readRequest(env, key);
   const name = `${nexus.name}-${source.id}`;
   if (name.length > MAX_WORKER_NAME) {
     throw new NonRetryableError(`Workerの名前が長すぎます: ${name}`);
@@ -193,7 +213,7 @@ async function checkRequest(env: UpdaterEnv, nexus: PublicTarget, key: string) {
     throw new NonRetryableError(`入力が足りません: ${toLabels(missing)}`);
   }
 
-  return { source, name, release };
+  return { source, name, release, domain };
 }
 
 interface NewService {

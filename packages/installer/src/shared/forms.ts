@@ -1,3 +1,5 @@
+import { HOSTNAME_PATTERN } from "hiyocord-shared/hostname";
+
 /** 入力欄の定義。画面の入力欄とサーバーでの検証の両方に使う */
 export type SetupKind = "install" | "repair";
 
@@ -8,6 +10,8 @@ export interface Field {
   /** 値の全体が一致する必要がある */
   pattern: string;
   isSecret?: boolean;
+  /** 空のまま送信できる */
+  isOptional?: boolean;
   defaultValue?: string;
 }
 
@@ -54,6 +58,13 @@ export const FORMS: Record<SetupKind, Field[]> = {
       label: "管理画面へのログインを許可するユーザーID",
       help: "ユーザー名ではなく、数字のIDです。複数指定する場合はカンマで区切ります。",
       pattern: "\\d{17,20}(,\\d{17,20})*",
+    },
+    {
+      name: "domain",
+      label: "独自ドメイン",
+      help: "例: bot.example.com。デプロイ先と同じCloudflareアカウントで管理しているドメインが必要です。空の場合はworkers.devのURLを使います。",
+      pattern: HOSTNAME_PATTERN,
+      isOptional: true,
     },
   ],
   repair: [

@@ -160,6 +160,8 @@ export type UpdateResult = (
 export interface InstallRequest {
   source?: Partial<Source>;
   values?: Record<string, string>;
+  /** サービスに割り当てる独自ドメイン */
+  domain?: string;
 }
 
 /** WorkflowStepのうち、使用するメソッド */

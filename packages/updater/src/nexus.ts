@@ -8,6 +8,7 @@ import {
   type WorkerVersion,
   workersPath,
 } from "hiyocord-shared/cloudflare";
+import { listHostnames } from "hiyocord-shared/domains";
 import { sha256 } from "hiyocord-shared/github";
 import type { PublicTarget, Release, ServiceTarget, UpdaterEnv } from "hiyocord-shared/types";
 
@@ -23,12 +24,7 @@ export async function resolveNexus(env: UpdaterEnv, nexus: PublicTarget): Promis
   if (!new URL(nexus.url).hostname.endsWith(".workers.dev")) {
     return nexus;
   }
-  const path = `/accounts/${env.ACCOUNT_ID}/workers/domains?service=${nexus.name}`;
-  const domains = await api<{ hostname: string; service: string; enabled?: boolean }[]>(env, "GET", path);
-  const [hostname] = domains
-    .filter((it) => it.service === nexus.name && it.enabled !== false)
-    .map((it) => it.hostname)
-    .sort();
+  const [hostname] = await listHostnames(env, nexus.name);
   return hostname ? { ...nexus, url: `https://${hostname}` } : nexus;
 }
 

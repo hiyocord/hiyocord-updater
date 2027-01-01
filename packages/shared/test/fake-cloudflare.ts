@@ -27,6 +27,7 @@ interface Token {
 }
 
 const NOT_FOUND = Symbol("404");
+const CONFLICT = Symbol("409");
 
 export class FakeCloudflare {
   readonly workers = new Map<string, FakeWorker>();
@@ -117,6 +118,9 @@ export class FakeCloudflare {
       }
     }
     const result = await this.handle(request.method, path, body, searchParams.get("deploy") === "true");
+    if (result === CONFLICT) {
+      return Response.json({ success: false, errors: [] }, { status: 409 });
+    }
     if (result === NOT_FOUND) {
       return Response.json({ success: false, errors: [] }, { status: 404 });
     }
@@ -137,7 +141,7 @@ export class FakeCloudflare {
       case "workers/workers":
         return this.handleWorker(method, rest, body, isDeployed);
       case "workers/domains":
-        return Array.from(this.domains, ([hostname, service]) => ({ hostname, service }));
+        return this.handleDomain(method, rest[0], body);
       case "workers/scripts":
         return this.handleScript(method, rest, body);
       default:
@@ -146,6 +150,19 @@ export class FakeCloudflare {
         }
         return area === "tokens" ? this.handleToken(method, kind, body) : this.handleWorkflow(method, kind, rest, body);
     }
+  }
+
+  private handleDomain(method: string, id: string | undefined, body: any) {
+    if (method === "DELETE") {
+      return this.domains.delete(id?.replace("id-of-", "") ?? "") ? {} : NOT_FOUND;
+    }
+    if (method === "PUT") {
+      if ((this.domains.get(body.hostname) ?? body.service) !== body.service) {
+        return CONFLICT;
+      }
+      this.domains.set(body.hostname, body.service);
+    }
+    return Array.from(this.domains, ([hostname, service]) => ({ id: `id-of-${hostname}`, hostname, service }));
   }
 
   private handleD1(method: string, [id, action]: string[], body: any) {

@@ -57,15 +57,18 @@ export function SetupForm({ kind }: { kind: SetupKind }) {
 }
 
 function FieldInput({ field }: { field: Field }) {
-  const { name, label, help, pattern, isSecret, defaultValue } = field;
+  const { name, label, help, pattern, isSecret, isOptional, defaultValue } = field;
   return (
     <div className="field">
-      <label htmlFor={name}>{label}</label>
+      <label htmlFor={name}>
+        {label}
+        {isOptional && "(任意)"}
+      </label>
       <input
         id={name}
         name={name}
         type={isSecret ? "password" : "text"}
-        required
+        required={!isOptional}
         pattern={pattern}
         defaultValue={defaultValue}
         aria-describedby={`${name}-help`}

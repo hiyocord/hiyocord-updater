@@ -69,6 +69,18 @@ nexusとupdaterの取得元は、KVではなくデプロイ時の設定で指定
 
 nexusのURLが `workers.dev` の場合は、実行のたびに独自ドメインの有無を調べ、あればそちらを使います。追加済みのサービスの `NEXUS_URL` は変わらないため、`workers.dev` を無効にする場合は、サービスを追加し直してください。
 
+## 独自ドメイン
+
+nexusの独自ドメインは、installerの入力欄で指定します。サービスの独自ドメインは、nexusの「サービスを追加」で指定するか、追加した後にサービスの画面で変更します。どちらも省略でき、[Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)として割り当てます。
+
+- デプロイ先と同じCloudflareアカウントで管理しているドメインが必要。DNSレコードと証明書は、Cloudflareが自動で作成する
+- ほかのWorkerやDNSレコードが使っているドメインは、割り当てずにエラーにする
+- デプロイと動作の確認が終わった後に割り当てる。証明書の発行には時間がかかることがあり、先に割り当てると動作を確認できないため。割り当てに失敗しても、デプロイは取り消さず、理由を画面に表示する
+- `workers.dev` のURLも引き続き使える。nexusへの登録(`base_url`)とサービスの動作確認には、`workers.dev` のURLを使う
+- サービスの独自ドメインは、`UPDATER.getDomains(Worker名)`、`addDomain(Worker名, ドメイン)`、`removeDomain(Worker名, ドメイン)` で操作する。コードや設定のバージョンは変わらないため、Workflowを使わずに処理する
+
+コマンドだけを提供するサービスは、nexusからservice bindingで呼び出されるため、独自ドメインは不要です。サービスが自分のURLを使うときは、リクエストのURLから取得してください。
+
 ## サービスの追加
 
 nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き込み、`UPDATER.notify()` を呼びます。通知が届かなかった依頼は、次回の定期実行で処理します。デプロイするバージョンは最初の検証時に固定し、途中で新しいバージョンが公開されても変更しません。
