@@ -20,6 +20,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - run: npm run typecheck
       - run: npm test
       - run: npm run pack
       - run: npm run smoke
@@ -45,7 +46,7 @@ jobs:
           name: release
           path: release
       - name: sign
-        run: node scripts/sign.mjs release | tee -a "$GITHUB_STEP_SUMMARY"
+        run: node scripts/sign.ts release | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}

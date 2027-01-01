@@ -2,16 +2,16 @@
  * release.jsonに署名し、release.json.sig(base64)を作る。
  * release.jsonがbundle.tar.gzのハッシュを含むので、署名は全体を保護する
  *
- * Usage: RELEASE_SIGNING_KEY=<base64のPKCS#8> node scripts/sign.mjs <成果物のディレクトリ>
+ * Usage: RELEASE_SIGNING_KEY=<base64のPKCS#8> node scripts/sign.ts <成果物のディレクトリ>
  */
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { UPDATER_RELEASE } from "../install/releases.mjs";
+import { UPDATER_RELEASE } from "../install/releases.ts";
 
 const [dir] = process.argv.slice(2);
 const key = process.env.RELEASE_SIGNING_KEY;
-if (!dir) throw new Error("Usage: sign.mjs <dir>");
+if (!dir) throw new Error("Usage: sign.ts <dir>");
 if (!key) throw new Error("RELEASE_SIGNING_KEY is not set");
 
 const privateKey = createPrivateKey({ key: Buffer.from(key, "base64"), format: "der", type: "pkcs8" });
@@ -21,7 +21,7 @@ const publicKey = createPublicKey(privateKey);
 const spki = publicKey.export({ format: "der", type: "spki" }).toString("base64");
 if (UPDATER_RELEASE.publicKey !== spki) {
   // 起動役は配置したときの公開鍵で確かめるので、違っていると誰にも届かない
-  throw new Error(`install/releases.mjsのUPDATER_RELEASE.publicKeyを、署名鍵に合わせてください: ${spki}`);
+  throw new Error(`install/releases.tsのUPDATER_RELEASE.publicKeyを、署名鍵に合わせてください: ${spki}`);
 }
 
 const payload = readFileSync(join(dir, "release.json"));

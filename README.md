@@ -4,10 +4,10 @@
 
 | | 役割 | 更新のされ方 |
 |---|---|---|
-| [起動役](src/launcher.mjs) | 最新のupdaterを配置する | 自動更新しない。壊れたらmanagerから入れ直す |
-| [updater](src/updater.mjs) | nexusと各サービスを更新する | 起動役が入れ替える |
+| [起動役](src/launcher.ts) | 最新のupdaterを配置する | 自動更新しない。壊れたらmanagerから入れ直す |
+| [updater](src/updater.ts) | nexusと各サービスを更新する | 起動役が入れ替える |
 
-別々のWorkerにするのは、壊れたupdaterを配っても、直した版を出せば起動役が入れ替えられるようにするためです。**起動役は後から直せないので、機能を増やしません。** 共通の処理は[release.mjs](src/release.mjs)にあり、変更すると起動役にも影響します。
+別々のWorkerにするのは、壊れたupdaterを配っても、直した版を出せば起動役が入れ替えられるようにするためです。**起動役は後から直せないので、機能を増やしません。** 共通の処理は[release.ts](src/release.ts)にあり、変更すると起動役にも影響します。
 
 ## 入れる版
 - 署名とハッシュが正しいものだけを入れます。
@@ -32,7 +32,7 @@
 |---|---|
 | `ACCOUNT_ID` | 利用者のアカウントID |
 | `UPDATE_TOKEN`(Secret) | 更新専用トークン。起動役はupdaterだけを更新できる。updaterは、`CAN_INSTALL` があるときはWorkerとKVを作れる |
-| `TARGET`(起動役)、`TARGETS`(updater) | 更新対象のJSON。項目は[release.mjs](src/release.mjs)を参照 |
+| `TARGET`(起動役)、`TARGETS`(updater) | 更新対象のJSON。項目は[types.ts](src/types.ts)を参照 |
 | `KV` | nexusと同じKV。下の表を参照 |
 | `UPDATE`(updater) | 自分自身のWorkflow |
 | `SELF`(updater) | updater自身のWorkerの名前。nexusにつなぐときに使う |
@@ -73,13 +73,16 @@ nexusは、取得元(`source`)と利用者の入力(`values`)をKVに書き、�
 ## 構成
 | ディレクトリ | 内容 |
 |---|---|
-| `src/` | 利用者のCloudflareで動くコード。ビルドせず、このまま配る |
+| `src/` | 利用者のCloudflareで動くコード。それぞれ1つのファイルにまとめて配る |
 | `install/` | 利用者のCloudflareに配置する処理と、実際のCloudflareで動作を確かめる処理 |
 | `test/` | テストと、CloudflareとGitHub Releasesの代わり |
 
 ## 開発
+テストとスクリプトは、Node.js 22.18以上でTypeScriptのまま動きます。
+
 ```bash
 npm ci
+npm run typecheck
 npm test
 npm run pack && npm run smoke   # 配布する成果物を、ローカルのWorkflowsで動かす
 ```
@@ -88,10 +91,10 @@ npm run pack && npm run smoke   # 配布する成果物を、ローカルのWork
 1. `package.json` の `version` を上げてマージする
 2. Actionsから `release` を実行する
 
-署名鍵は、リポジトリのSecretの `RELEASE_SIGNING_KEY` に登録します。対になる公開鍵を `install/releases.mjs` の `UPDATER_RELEASE` に書きます。**起動役は配置したときの公開鍵を使い続けるので、署名鍵を失うと、配置済みの利用者に更新を届けられなくなります。**
+署名鍵は、リポジトリのSecretの `RELEASE_SIGNING_KEY` に登録します。対になる公開鍵を `install/releases.ts` の `UPDATER_RELEASE` に書きます。**起動役は配置したときの公開鍵を使い続けるので、署名鍵を失うと、配置済みの利用者に更新を届けられなくなります。**
 
 起動役は新しい版をすぐに入れ、動作確認で前の版に戻すこともしません。壊れた版を配ったときは、直した版を出せば入れ替わります。
 
 ## まだないもの
-- 起動役の配置。今の `install/install.mjs` は、updaterだけを配置する
+- 起動役の配置。今の `install/install.ts` は、updaterだけを配置する
 - サービスの削除と、問題のある版を止める停止リスト

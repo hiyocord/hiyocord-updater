@@ -1,40 +1,44 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { createCloudflare, createRelease } from "./fake.mjs";
-import { install } from "../install/install.mjs";
-import { Requests } from "../src/updater.mjs";
+import { type Cloudflare, createCloudflare, createRelease, ctx, type FakeRelease, must, resultOf } from "./fake.ts";
+import { install } from "../install/install.ts";
+import { Requests } from "../src/updater.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => void (globalThis.fetch = realFetch));
 
-let cf;
-let kv;
-let release;
+let cf: Cloudflare;
+let kv: Map<string, string>;
+let release: FakeRelease;
 
-async function setup(options) {
+async function setup(options?: Parameters<typeof createRelease>[0]) {
   release = createRelease(options);
   cf = createCloudflare(release);
   globalThis.fetch = cf.fetch;
   const client = { api: cf.api, request: cf.request };
-  const sources = { "updater.mjs": "", "release.mjs": "", "services.mjs": "" };
+  const sources = { "updater.js": "" };
   const { passed } = await install({
     client, oauth: "oauth", accountId: "acc", log: () => {}, name: "nexus", secrets: {}, release: release.source, sources, retryDelayMs: 0, pollMs: 0,
   });
   assert.ok(passed);
-  [kv] = cf.namespaces.values();
+  kv = must([...cf.namespaces.values()][0]);
 }
 beforeEach(() => setup());
 
-const byName = (name) => [...cf.workers.values()].find((it) => it.name === name);
-const bindings = (name) => byName(name).versions.get(byName(name).deployments[0][0].version_id).bindings;
-const status = (name) => JSON.parse(kv.get(`updater:status:${name}`) ?? "null");
-const installed = (name) => JSON.parse(kv.get(`updater:install:${name}`) ?? "null");
-const source = (extra) => ({ ...release.source, ...extra });
-const request = ({ nonce = 1, ...extra } = {}) => kv.set(`updater:request:svc:${nonce}`, JSON.stringify({ source: source(), values: { JWT_SECRET: "user-secret" }, ...extra }));
+const find = (name: string) => [...cf.workers.values()].find((it) => it.name === name);
+const bindings = (name: string) => {
+  const worker = must(find(name));
+  return must(worker.versions.get(must(worker.deployments[0]?.[0]).version_id)).bindings;
+};
+const bindingsByName = (name: string) => new Map(bindings(name).map((it) => [it.name, it]));
+const status = (name: string) => JSON.parse(kv.get(`updater:status:${name}`) ?? "null");
+const installed = (name: string) => JSON.parse(kv.get(`updater:install:${name}`) ?? "null");
+const source = (extra?: object) => ({ ...release.source, ...extra });
+const request = ({ nonce = 1, ...extra }: { nonce?: number; source?: object; values?: object } = {}) => kv.set(`updater:request:svc:${nonce}`, JSON.stringify({ source: source(), values: { JWT_SECRET: "user-secret" }, ...extra }));
 async function run() {
-  const { result } = await cf.api("oauth", "POST", "/accounts/acc/workflows/nexus-updater/instances", {});
-  const get = async (id) => (await cf.api("oauth", "GET", `/accounts/acc/workflows/nexus-updater/instances/${id}`)).result;
-  const { output } = await get(result.id);
+  const { id } = await resultOf(cf.api<any>("oauth", "POST", "/accounts/acc/workflows/nexus-updater/instances", {}));
+  const get = (it: string) => resultOf(cf.api<any>("oauth", "GET", `/accounts/acc/workflows/nexus-updater/instances/${it}`));
+  const { output } = await get(id);
   return { ...output, install: output.installs.svc == null ? undefined : await get(output.installs.svc) };
 }
 
@@ -45,12 +49,12 @@ test("依頼からサービスを作り、nexusにつなぎ、依頼を消す", 
   // nexusの設定を変えるので、同じ回ではnexusを更新しない
   assert.equal(instances, undefined);
 
-  const values = Object.fromEntries(bindings("nexus-hiyocord-nexus").map((it) => [it.name, it]));
-  assert.equal(values.JWT_SECRET.text, "user-secret");
-  assert.equal(values.NEXUS_URL.text, "https://nexus.example.workers.dev");
-  await crypto.subtle.importKey("pkcs8", Buffer.from(values.HIYOCORD_PRIVATE_KEY.text, "base64"), "Ed25519", false, ["sign"]);
-  assert.equal(values.KV.type, "kv_namespace");
-  assert.notEqual(values.KV.namespace_id, bindings("nexus").find((it) => it.name === "KV").namespace_id);
+  const values = bindingsByName("nexus-hiyocord-nexus");
+  assert.equal(values.get("JWT_SECRET")?.text, "user-secret");
+  assert.equal(values.get("NEXUS_URL")?.text, "https://nexus.example.workers.dev");
+  await crypto.subtle.importKey("pkcs8", Buffer.from(must(values.get("HIYOCORD_PRIVATE_KEY")?.text), "base64"), "Ed25519", false, ["sign"]);
+  assert.equal(values.get("KV")?.type, "kv_namespace");
+  assert.notEqual(values.get("KV")?.namespace_id, bindingsByName("nexus").get("KV")?.namespace_id);
   assert.deepEqual(bindings("nexus").find((it) => it.name === "SERVICE_NEXUS_HIYOCORD_NEXUS"), { name: "SERVICE_NEXUS_HIYOCORD_NEXUS", type: "service", service: "nexus-hiyocord-nexus" });
 
   assert.equal(kv.has("updater:request:svc:1"), false);
@@ -82,18 +86,19 @@ test("同じ名前のWorkerがあれば、触れずに中断する", async () =>
   request();
   await run();
   assert.match(installed("svc").error, /既にあります/);
-  assert.equal(byName("nexus-hiyocord-nexus").versions.size, 0);
+  assert.equal(find("nexus-hiyocord-nexus")?.versions.size, 0);
 });
 
 test("形式の正しくない依頼や、署名の合わない依頼は受け付けない", async () => {
   const other = createRelease().source.publicKey;
-  for (const [it, message] of [
+  const cases: [{ source?: object }, RegExp][] = [
     [{ source: source({ base: "https://evil.example" }) }, /取得元/],
     [{ source: source({ channel: "../x" }) }, /取得元/],
     [{ source: source({ id: "Bad/Id" }) }, /ID/],
     [{ source: undefined }, /ID/],
     [{ source: source({ publicKey: other }) }, /署名/],
-  ]) {
+  ];
+  for (const [it, message] of cases) {
     const before = cf.workers.size;
     request({ ...it, nonce: Math.random() });
     await run();
@@ -107,7 +112,7 @@ test("必要な入力が足りなければ、何も作らない", async () => {
   request();
   await run();
   assert.match(installed("svc").error, /入力が足りません: APIキー/);
-  assert.equal(byName("nexus-hiyocord-nexus"), undefined);
+  assert.equal(find("nexus-hiyocord-nexus"), undefined);
 });
 
 test("成果物のマニフェストを、利用者ごとの値を入れてnexusに登録する", async () => {
@@ -127,9 +132,9 @@ test("成果物のマニフェストを、利用者ごとの値を入れてnexus
 });
 
 test("nexusから知らせると、すぐに1回だけ始める", async () => {
-  const { service, entrypoint } = bindings("nexus").find((it) => it.name === "UPDATER");
+  const { service, entrypoint } = must(bindingsByName("nexus").get("UPDATER"));
   assert.deepEqual([service, entrypoint], ["nexus-updater", "Requests"]);
-  const updater = new Requests({}, cf.envOf(service));
+  const updater = new Requests(ctx, cf.envOf(must(service)));
   assert.deepEqual(await updater.notify(), {});
   request();
   // 代わりのWorkflowはその場で終わり、依頼を消すので、同じ依頼をもう一度置く
