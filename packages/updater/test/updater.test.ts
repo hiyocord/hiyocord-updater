@@ -45,6 +45,21 @@ test("nexusから呼び出せるように、updaterを接続する", async () =>
   });
 });
 
+test("nexusの独自ドメインがあれば、そのURLで動作を確認する", async () => {
+  const { cloudflare, fetch } = await fakeInternet();
+  cloudflare.domains.set("other.example", "other");
+  cloudflare.domains.set("nexus.example", "nexus");
+  expect(await updateNexus()).toMatchObject({ ok: true, version: "0.2.0" });
+  const urls = fetch.mock.calls.map(([input]) => String(input)).filter((it) => it.includes("nexus."));
+  expect(new Set(urls)).toEqual(new Set(["https://nexus.example/", "https://nexus.example/health"]));
+});
+
+test("独自ドメインを調べられなければ、設定されたURLを使う", async () => {
+  const { cloudflare } = await fakeInternet();
+  cloudflare.failAlways("GET /workers/domains");
+  expect(await updateNexus()).toMatchObject({ ok: true, version: "0.2.0" });
+});
+
 test("updaterを接続できなければ、更新は成功とし、警告を記録する", async () => {
   const { cloudflare } = await fakeInternet();
   cloudflare.failAlways("PATCH /workers/workers/nexus");

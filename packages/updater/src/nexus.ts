@@ -14,6 +14,24 @@ import type { PublicTarget, Release, ServiceTarget, UpdaterEnv } from "hiyocord-
 /** nexusは、サービスのWorkerの名前からbindingの名前を決めて使う */
 const bindingName = (service: string) => `SERVICE_${service.toUpperCase().replaceAll("-", "_")}`;
 
+/**
+ * デプロイ後に独自ドメインを付けた場合や、workers.devを無効にした場合にも、nexusに接続できるようにする
+ * @returns 独自ドメインがあれば、そのURLに置き換えた更新対象
+ */
+export async function resolveNexus(env: UpdaterEnv, nexus: PublicTarget): Promise<PublicTarget> {
+  // workers.dev以外のURLは、利用者が指定したもの
+  if (!new URL(nexus.url).hostname.endsWith(".workers.dev")) {
+    return nexus;
+  }
+  const path = `/accounts/${env.ACCOUNT_ID}/workers/domains?service=${nexus.name}`;
+  const domains = await api<{ hostname: string; service: string; enabled?: boolean }[]>(env, "GET", path);
+  const [hostname] = domains
+    .filter((it) => it.service === nexus.name && it.enabled !== false)
+    .map((it) => it.hostname)
+    .sort();
+  return hostname ? { ...nexus, url: `https://${hostname}` } : nexus;
+}
+
 /** 追加済みのサービスを、nexusのservice bindingから取得する */
 export async function findServices(env: UpdaterEnv, nexus: PublicTarget) {
   const { bindings } = await getActiveVersion(env, nexus.name);
