@@ -3,7 +3,9 @@ import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { SetupKind } from "../shared/forms.ts";
 
-const COOKIE = "login";
+const LOGIN = "login";
+/** 確認を待つ間だけ保存する、ログインで取得した権限 */
+const SESSION = "session";
 const MAX_AGE_SECONDS = 10 * 60;
 const OPTIONS = { prefix: "host", path: "/", secure: true, httpOnly: true, sameSite: "Lax" } as const;
 
@@ -14,15 +16,26 @@ export interface PendingLogin {
   verifier: string;
 }
 
-export function saveLogin(c: Context, login: PendingLogin) {
-  const value = Buffer.from(JSON.stringify(login)).toString("base64url");
-  setCookie(c, COOKIE, value, { ...OPTIONS, maxAge: MAX_AGE_SECONDS });
+export interface Session {
+  name: string;
+  accountId: string;
+  token: string;
 }
 
-/** 保存した入力を取得し、Cookieを削除する */
-export function takeLogin(c: Context): PendingLogin | undefined {
-  const value = getCookie(c, COOKIE, "host");
-  deleteCookie(c, COOKIE, OPTIONS);
+export const saveLogin = (c: Context, login: PendingLogin) => save(c, LOGIN, login);
+export const takeLogin = (c: Context) => take<PendingLogin>(c, LOGIN);
+export const saveSession = (c: Context, session: Session) => save(c, SESSION, session);
+export const takeSession = (c: Context) => take<Session>(c, SESSION);
+
+function save(c: Context, name: string, content: object) {
+  const value = Buffer.from(JSON.stringify(content)).toString("base64url");
+  setCookie(c, name, value, { ...OPTIONS, maxAge: MAX_AGE_SECONDS });
+}
+
+/** 保存した内容を取得し、Cookieを削除する */
+function take<T>(c: Context, name: string): T | undefined {
+  const value = getCookie(c, name, "host");
+  deleteCookie(c, name, OPTIONS);
   if (!value) {
     return undefined;
   }

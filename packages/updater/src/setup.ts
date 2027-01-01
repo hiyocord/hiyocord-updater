@@ -3,10 +3,11 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { api, getVersion, type WorkerVersion, workersPath } from "hiyocord-shared/cloudflare";
 import { createWorker, deleteIfExists, deleteWorker, findWorker, uploadWorker } from "hiyocord-shared/provision";
+import { uniqueName, workflowPath } from "hiyocord-shared/resources";
 import type { Release, Step, Target, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY } from "hiyocord-shared/update";
 import { toLabels } from "./inputs.ts";
-import { toResourceName, uniqueName, workflowPath } from "./resources.ts";
+import { toResourceName } from "./resources.ts";
 import runnerCode from "./setup-runner.js?raw";
 
 const MAX_CHECKS = 8;

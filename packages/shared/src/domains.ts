@@ -33,6 +33,15 @@ export async function attachDomain(account: Account, worker: string, hostname: s
   }
 }
 
+/** @returns 割り当てを解除したドメイン */
+export async function detachAllDomains(account: Account, worker: string) {
+  const domains = await findDomains(account, worker);
+  for (const { id } of domains) {
+    await deleteIfExists(account, `${domainsPath(account)}/${id}`);
+  }
+  return domains.map((it) => it.hostname);
+}
+
 /** 割り当てられていなければ何もしない */
 export async function detachDomain(account: Account, worker: string, hostname: string) {
   const domain = (await findDomains(account, worker)).find((it) => it.hostname === hostname);

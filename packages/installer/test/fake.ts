@@ -88,9 +88,33 @@ export async function login(body: object) {
 export async function setup(kind: string, values: object, signal?: AbortSignal) {
   const { cookie, body } = await login({ kind, values });
   const { response, text } = await post("/api/setup", body, { cookie, signal });
-  const events: SetupEvent[] = text
+  return { response, text, result: lastEvent(text) };
+}
+
+const lastEvent = (text: string): SetupEvent | undefined =>
+  text
     .trim()
     .split("\n")
-    .map((line) => JSON.parse(line));
-  return { response, text, result: events.at(-1) };
+    .map((line) => JSON.parse(line))
+    .at(-1);
+
+/** 削除するものの一覧を取得する */
+export async function plan() {
+  const { response, text, result } = await setup("uninstall", { name: "nexus" });
+  if (result?.type !== "confirm") {
+    throw new Error(text);
+  }
+  const cookie = response.headers
+    .getSetCookie()
+    .find((it) => it.startsWith("__Host-session="))
+    ?.split(";")[0];
+  return { plan: result.plan, text, cookie };
+}
+
+/** 一覧を確認し、削除が終わるまで進める */
+export async function uninstall(deletesData = false) {
+  const { plan: confirmed, cookie } = await plan();
+  const services = confirmed.services.map((it) => it.name);
+  const { text } = await post("/api/uninstall", { services, deletesData }, { cookie });
+  return { text, result: lastEvent(text) };
 }

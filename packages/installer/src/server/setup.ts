@@ -44,13 +44,13 @@ const WORKFLOW_INTERVAL_MS = 30_000;
 const TOKENS_PER_PAGE = 50;
 
 /** トークンに必要な権限。名前はCloudflareが変えることがあるので、それぞれ候補を順に探す */
-const UPDATER_PERMISSIONS = [
+export const UPDATER_PERMISSIONS = [
   ["Workers Admin", "Workers Scripts Write"],
   ["Workers KV Storage Write"],
   ["D1 Write"],
   ["Workers R2 Storage Write"],
 ];
-const LOADER_PERMISSIONS = [["Individual Workers Editor"]];
+export const LOADER_PERMISSIONS = [["Individual Workers Editor"]];
 
 export interface SetupOptions {
   /** ログインした利用者のアカウント */
@@ -158,7 +158,8 @@ export async function repair(options: SetupOptions): Promise<SetupResult> {
   return { nexusUrl: nexus.url, warning };
 }
 
-async function findNexus({ account, name }: SetupOptions): Promise<Nexus> {
+/** nexusと、あればupdaterとupdater loaderが、hiyocordのWorkerであることを確認する */
+export async function findNexus({ account, name }: SetupOptions) {
   const worker = await findWorker(account, name);
   const bindings = worker ? (await getActiveVersion(account, name)).bindings : [];
   const kvId = bindings.find((it) => it.name === "KV")?.namespace_id;
@@ -169,7 +170,7 @@ async function findNexus({ account, name }: SetupOptions): Promise<Nexus> {
   // nexusの独自ドメインは、現在のupdaterの設定からしか取得できない
   const updated = await findOwnTarget<PublicTarget>(account, updaterName(name), "NEXUS", name);
   await findOwnTarget(account, loaderName(name), "UPDATER", name);
-  return { name, kvId, url: updated?.url ?? worker.url };
+  return { name, kvId, url: updated?.url ?? worker.url, bindings };
 }
 
 /**
@@ -200,6 +201,71 @@ function readTarget<T extends Target>(version: WorkerVersion | undefined, settin
     return text ? JSON.parse(text) : undefined;
   } catch {
     return undefined;
+  }
+}
+
+interface PermissionGroup {
+  id: string;
+  name: string;
+}
+
+const tokensPath = (account: Account) => `/accounts/${account.ACCOUNT_ID}/tokens`;
+
+export const fetchPermissionGroups = (account: Account) =>
+  api<PermissionGroup[]>(account, "GET", `${tokensPath(account)}/permission_groups`);
+
+/** installerが付与し得る権限のID */
+export function toPermissionIds(groups: PermissionGroup[], permissions: string[][]) {
+  const names = permissions.flat();
+  return new Set(groups.filter((it) => names.includes(it.name)).map((it) => it.id));
+}
+
+/**
+ * 名前と権限が、installerの発行するものと一致するトークンを探す
+ * @param permissionIds トークンの名前ごとの、installerが付与し得る権限のID
+ * @returns hasUnknownは、名前だけが一致するトークンがあるか
+ */
+export async function findTokens({ account, signal }: SetupOptions, permissionIds: Map<string, Set<string>>) {
+  const found: Token[] = [];
+  let hasUnknown = false;
+  for (let page = 1; ; page++) {
+    signal.throwIfAborted();
+    const path = `${tokensPath(account)}?per_page=${TOKENS_PER_PAGE}&page=${page}`;
+    const tokens = await api<Token[]>(account, "GET", path);
+    for (const token of tokens) {
+      const ids = permissionIds.get(token.name);
+      if (!ids) {
+        continue;
+      }
+      const groups = token.policies?.flatMap((it) => it.permission_groups ?? []) ?? [];
+      if (groups.length > 0 && groups.every((it) => ids.has(it.id))) {
+        found.push(token);
+      } else {
+        hasUnknown = true;
+      }
+    }
+    if (tokens.length < TOKENS_PER_PAGE) {
+      return { found, hasUnknown };
+    }
+  }
+}
+
+/** @param kept 削除しないトークンのID */
+export async function deleteTokens(
+  options: SetupOptions,
+  permissionIds: Map<string, Set<string>>,
+  kept = new Set<string>(),
+) {
+  const { account, name, log, signal } = options;
+  const { found, hasUnknown } = await findTokens(options, permissionIds);
+  for (const { id } of found.filter((it) => !kept.has(it.id))) {
+    signal.throwIfAborted();
+    await api(account, "DELETE", `${tokensPath(account)}/${id}`);
+  }
+  if (hasUnknown) {
+    log(
+      `名前が「${updaterName(name)}」で始まる、権限の異なるトークンは削除していません。不要な場合はCloudflareの画面で削除してください`,
+    );
   }
 }
 
@@ -319,38 +385,9 @@ class Setup {
     throw new Error("nexusのデプロイがタイムアウトしました");
   }
 
-  /** 名前と権限がinstallerの発行するものと一致するトークンだけを削除する */
   async deleteOldTokens() {
-    const old: string[] = [];
-    let hasUnknown = false;
-    for (let page = 1; ; page++) {
-      const tokens = await this.call<Token[]>("GET", `/tokens?per_page=${TOKENS_PER_PAGE}&page=${page}`);
-      for (const token of tokens) {
-        const permissionIds = this.permissionIds.get(token.name);
-        if (!permissionIds || this.tokenIds.has(token.id)) {
-          continue;
-        }
-        const groups = token.policies?.flatMap((it) => it.permission_groups ?? []) ?? [];
-        if (groups.length > 0 && groups.every((it) => permissionIds.has(it.id))) {
-          old.push(token.id);
-        } else {
-          hasUnknown = true;
-        }
-      }
-      if (tokens.length < TOKENS_PER_PAGE) {
-        break;
-      }
-    }
-    for (const id of old) {
-      await this.call("DELETE", `/tokens/${id}`);
-    }
-    const { log, name } = this.options;
-    log("古いトークンを削除しました");
-    if (hasUnknown) {
-      log(
-        `名前が「${updaterName(name)}」で始まる、権限の異なるトークンは削除していません。不要な場合はCloudflareの画面で削除してください`,
-      );
-    }
+    await deleteTokens(this.options, this.permissionIds, this.tokenIds);
+    this.options.log("古いトークンを削除しました");
   }
 
   /** 作成したリソースを、新しい順にすべて削除する */
@@ -402,9 +439,9 @@ class Setup {
   }
 
   private async issueToken({ name, permissions, resources }: WorkflowOptions) {
-    const groups = await this.call<{ id: string; name: string }[]>("GET", "/tokens/permission_groups");
-    const candidateNames = permissions.flat();
-    this.permissionIds.set(name, new Set(groups.filter((it) => candidateNames.includes(it.name)).map((it) => it.id)));
+    this.options.signal.throwIfAborted();
+    const groups = await fetchPermissionGroups(this.options.account);
+    this.permissionIds.set(name, toPermissionIds(groups, permissions));
     const permissionGroups = permissions.map((candidates) => {
       const group = candidates.map((candidate) => groups.find((it) => it.name === candidate)).find(Boolean);
       if (!group) {

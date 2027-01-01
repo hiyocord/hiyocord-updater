@@ -16,6 +16,10 @@ export function Home() {
           <h2>自動更新を復旧する</h2>
           <p>自動更新が止まったときに、updaterを再デプロイします。nexusの設定とデータは引き継がれます。</p>
         </a>
+        <a className="card choice" href="/uninstall">
+          <h2>アンインストールする</h2>
+          <p>nexusと追加したサービスを、お使いのCloudflareアカウントから削除します。</p>
+        </a>
       </nav>
 
       <section className="card">

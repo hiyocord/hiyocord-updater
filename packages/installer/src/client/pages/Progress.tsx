@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SetupEvent } from "../../shared/events.ts";
-import { runSetup } from "../api.ts";
+import { runSetup, runUninstall } from "../api.ts";
+import { List } from "../List.tsx";
+import { Confirm } from "./Confirm.tsx";
 
+/** 利用者の操作を待つか、処理が終わった状態 */
 type Result = Exclude<SetupEvent, { type: "progress" }>;
 
 export function Progress() {
@@ -9,12 +12,8 @@ export function Progress() {
   const [result, setResult] = useState<Result>();
   const isStarted = useRef(false);
 
-  useEffect(() => {
-    if (isStarted.current) {
-      return;
-    }
-    isStarted.current = true;
-
+  const run = useCallback((work: (onEvent: (event: SetupEvent) => void) => Promise<void>) => {
+    setResult(undefined);
     const onEvent = (event: SetupEvent) => {
       if (event.type === "progress") {
         setMessages((previous) => [...previous, event.message]);
@@ -23,12 +22,31 @@ export function Progress() {
       }
     };
     const fail = (message: string) => setResult((current) => current ?? { type: "failed", message });
-    start(onEvent)
-      .then(() => fail("途中で接続が切れました。Cloudflareの画面で、作成途中のWorkerが残っていないか確認してください"))
+    work(onEvent)
+      .then(() => fail("途中で接続が切れました。Cloudflareの画面で、途中のWorkerが残っていないか確認してください"))
       .catch((e: Error) => fail(e.message));
   }, []);
 
+  useEffect(() => {
+    if (isStarted.current) {
+      return;
+    }
+    isStarted.current = true;
+    run(start);
+  }, [run]);
+
   useWarnBeforeClose(!result);
+
+  if (result?.type === "confirm") {
+    const { plan } = result;
+    const services = plan.services.map((it) => it.name);
+    return (
+      <Confirm
+        plan={plan}
+        onConfirm={(deletesData) => run((onEvent) => runUninstall(services, deletesData, onEvent))}
+      />
+    );
+  }
 
   return (
     <section className="card">
@@ -50,7 +68,7 @@ export function Progress() {
           </a>
         </>
       )}
-      {result?.type === "done" && <Done {...result} />}
+      {result?.type === "done" && (result.kind === "uninstall" ? <Uninstalled {...result} /> : <Done {...result} />)}
     </section>
   );
 }
@@ -59,10 +77,57 @@ function getTitle(result: Result | undefined) {
   if (!result) {
     return "処理しています";
   }
+  if (result.type === "done" && result.kind === "uninstall" && result.remaining.length > 0) {
+    return "まだ終わっていません";
+  }
   return result.type === "done" ? "完了しました" : "失敗しました";
 }
 
-function Done({ kind, nexusUrl, warning, fallbackUrl, domainError }: Extract<Result, { type: "done" }>) {
+type DoneEvent = Extract<Result, { type: "done" }>;
+
+function Uninstalled({ remaining, kept, failed }: Extract<DoneEvent, { kind: "uninstall" }>) {
+  return (
+    <>
+      {remaining.length > 0 && (
+        <>
+          <p className="message message-error" role="alert">
+            1回で削除できる数を超えたため、nexusと次のサービスが残っています。もう一度実行すると、一覧を確認してから、続きを削除できます。
+          </p>
+          <List items={remaining} />
+        </>
+      )}
+      {failed.length > 0 && (
+        <>
+          <p className="message message-error" role="alert">
+            次のリソースは削除できませんでした。Cloudflareの画面で削除してください。R2は、ファイルが多いと、空にする処理が続いていることがあります。しばらく待ってから削除してください。
+          </p>
+          <List items={failed} />
+        </>
+      )}
+      {kept.length > 0 && (
+        <>
+          <p>次のデータは残しています。不要になったら、Cloudflareの画面で削除してください。</p>
+          <List items={kept} />
+        </>
+      )}
+      {remaining.length > 0 ? (
+        <a className="button" href="/uninstall">
+          続きを削除する
+        </a>
+      ) : (
+        <p>
+          Discordのアプリは残っています。不要な場合は、
+          <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">
+            Discord Developer Portal
+          </a>
+          で削除してください。独自ドメインを使っていた場合は、証明書もCloudflareの画面に残っていることがあります。
+        </p>
+      )}
+    </>
+  );
+}
+
+function Done({ kind, nexusUrl, warning, fallbackUrl, domainError }: Exclude<DoneEvent, { kind: "uninstall" }>) {
   return (
     <>
       {warning && (

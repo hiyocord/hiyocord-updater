@@ -4,7 +4,7 @@ hiyocordを利用者のCloudflareアカウントにデプロイし、自動で�
 
 |  | 役割 |
 | --- | --- |
-| [installer](packages/installer/README.md) | 画面で入力された値を使い、nexus、updater、updater loaderをデプロイする |
+| [installer](packages/installer/README.md) | 画面で入力された値を使い、nexus、updater、updater loaderをデプロイする。アンインストールもできる |
 | updater | nexusと各サービスを更新する。nexusから依頼を受けて、サービスを追加する |
 | updater loader | 最新のupdaterをデプロイする |
 
