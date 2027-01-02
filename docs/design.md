@@ -189,7 +189,7 @@ export class Setup extends WorkerEntrypoint<Env> {
 - 要求した値が足りない場合、空の場合、要求していない値が含まれる場合は、前のバージョンに戻します。
 - エラーのメッセージは結果に記録されるので、値を含めないでください。`health_path` は公開されるので、`missing` には名前だけを入れてください。
 
-`Setup` に公開URLはありません。updaterは、公開URLのない一時的なWorker([setup-runner.js](../packages/updater/src/setup-runner.js))を作成し、service bindingで `Setup` を呼び出します。一時的なWorkerは、受け取った値をservice bindingでupdaterに渡し、updaterがSecretに保存します。値は、Workflowsのステップの結果、KV、ログには残しません。処理が終わると、一時的なWorkerは削除します。
+`Setup` に公開URLはありません。updaterは、公開URLのない一時的なWorker([setup-runner.ts](../packages/updater/src/setup-runner.ts))を作成し、service bindingで `Setup` を呼び出します。一時的なWorkerは、受け取った値をservice bindingでupdaterに渡し、updaterがSecretに保存します。値は、Workflowsのステップの結果、KV、ログには残しません。処理が終わると、一時的なWorkerは削除します。
 
 ## 成果物
 

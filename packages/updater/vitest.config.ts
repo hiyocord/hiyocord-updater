@@ -2,12 +2,14 @@ import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { RUNTIME } from "hiyocord-shared/provision";
 import { defineConfig } from "vitest/config";
 import { packFixture } from "../shared/test/fixture.ts";
+import { stripTypes } from "./strip-types.ts";
 
 const source = { id: "app", repository: "someone/app" };
 
 export default defineConfig({
   test: { restoreMocks: true },
   plugins: [
+    stripTypes(),
     cloudflareTest({
       main: "./test/worker.ts",
       miniflare: {
