@@ -8,11 +8,11 @@ import type { Release, Step, Target, UpdaterEnv } from "hiyocord-shared/types";
 import { RETRY } from "hiyocord-shared/update";
 import { toLabels } from "./inputs.ts";
 import { toResourceName } from "./resources.ts";
-import runnerCode from "./setup-runner.js?raw";
+import runnerCode from "./setup-runner.ts?stripped";
 
 const MAX_CHECKS = 8;
 
-interface SetupParams {
+export interface SetupParams {
   /** サービスのWorkerの名前 */
   service: string;
   /** Setupを呼び出すバージョンのID */

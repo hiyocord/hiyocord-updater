@@ -5,7 +5,7 @@ import { expect, vi } from "vitest";
 import { FakeCloudflare } from "../../shared/test/fake-cloudflare.ts";
 import { createFakeGitHub } from "../../shared/test/fake-github.ts";
 import type { Requests, SetupResults } from "../src/index.ts";
-import { runSetup } from "../src/setup-runner.js";
+import { runSetup } from "../src/setup-runner.ts";
 
 interface TestEnv extends UpdaterEnv, LoaderEnv {
   LOAD: Workflow;
